@@ -1,0 +1,346 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'package:assetkeyapp/models/equipment.dart';
+import 'package:assetkeyapp/providers/auth_provider.dart';
+import 'package:assetkeyapp/providers/equipment_provider.dart';
+import 'package:assetkeyapp/theme/app_theme.dart';
+import 'package:assetkeyapp/widgets/status_badge.dart';
+
+/// Screen 08: Log Inspection & Status with locked header, 3 tactile status cards,
+/// strict conditional note validation, and atomic Firestore `WriteBatch` commit.
+class UpdateStatusScreen extends StatefulWidget {
+  const UpdateStatusScreen({
+    super.key,
+    required this.equipment,
+  });
+
+  final Equipment equipment;
+
+  @override
+  State<UpdateStatusScreen> createState() => _UpdateStatusScreenState();
+}
+
+class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _noteController = TextEditingController();
+  late EquipmentStatus _selectedStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedStatus = widget.equipment.status;
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveLogEntry() async {
+    final form = _formKey.currentState;
+    if (form == null || !form.validate()) return;
+
+    final authUser = context.read<AuthProvider>().currentUser;
+    final technicianLabel = authUser?.staffId ?? 'TECH-000';
+    final equipmentProvider = context.read<EquipmentProvider>();
+
+    try {
+      await equipmentProvider.logInspection(
+        assetId: widget.equipment.assetId,
+        previousStatus: widget.equipment.status,
+        newStatus: _selectedStatus,
+        note: _noteController.text.trim(),
+        technicianName: technicianLabel,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'LOG COMMITTED // ${widget.equipment.assetId} -> ${_selectedStatus.label.toUpperCase()}',
+          ),
+        ),
+      );
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('COMMIT FAILED: $e'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isSaving = context.select<EquipmentProvider, bool>(
+      (p) => p.isMutating,
+    );
+    final noteRequired = _selectedStatus.requiresNote;
+
+    return Scaffold(
+      backgroundColor: AppColors.appBackground,
+      appBar: AppBar(
+        title: const Text('Log Inspection'),
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Locked Read-Only Equipment Header Card
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.cardSurface,
+                    borderRadius: AppDimensions.borderRadius,
+                    border: Border.all(
+                      color: AppColors.primarySlate,
+                      width: AppDimensions.borderWidth,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySlate,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          widget.equipment.assetId,
+                          style: AppTypography.mono(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.cardSurface,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.equipment.name,
+                              style: AppTypography.label(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.equipment.roomLocation,
+                              style: AppTypography.body(
+                                fontSize: 12,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.lock_outline,
+                        size: 18,
+                        color: AppColors.secondaryText,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'SELECT OPERATIONAL CONDITION',
+                  style: AppTypography.sectionHeader(),
+                ),
+                const SizedBox(height: 10),
+                ...EquipmentStatus.values.map((status) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _StatusRadioCard(
+                      status: status,
+                      selected: _selectedStatus == status,
+                      onTap: () {
+                        setState(() {
+                          _selectedStatus = status;
+                        });
+                      },
+                    ),
+                  );
+                }),
+                const SizedBox(height: 10),
+                Text(
+                  noteRequired
+                      ? 'INSPECTION / REPAIR NOTES (REQUIRED)'
+                      : 'INSPECTION / REPAIR NOTES (OPTIONAL)',
+                  style: AppTypography.sectionHeader(
+                    color: noteRequired
+                        ? AppColors.brokenText
+                        : AppColors.secondaryText,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _noteController,
+                  minLines: 4,
+                  maxLines: 6,
+                  textInputAction: TextInputAction.newline,
+                  style: AppTypography.body(fontSize: 14),
+                  decoration: InputDecoration(
+                    alignLabelWithHint: true,
+                    hintText: noteRequired
+                        ? 'Describe observed fault, error code, or required service action...'
+                        : 'Optional verification readings or calibration remarks...',
+                  ),
+                  validator: (value) {
+                    if (_selectedStatus.requiresNote &&
+                        (value == null || value.trim().isEmpty)) {
+                      return 'Descriptive notes are required for ${_selectedStatus.label} status.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton.icon(
+                  onPressed: isSaving ? null : _saveLogEntry,
+                  icon: isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.cardSurface,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined),
+                  label: Text(isSaving ? 'Committing Batch...' : 'Save Log Entry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusRadioCard extends StatelessWidget {
+  const _StatusRadioCard({
+    required this.status,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final EquipmentStatus status;
+  final bool selected;
+  final VoidCallback onTap;
+
+  String get _subtitle => switch (status) {
+    EquipmentStatus.working => 'Operating within nominal calibration parameters',
+    EquipmentStatus.needsService => 'Degraded performance; schedule maintenance',
+    EquipmentStatus.broken => 'Faulted / tagged out of service immediately',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final style = EquipmentStatusStyle.of(status);
+
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? style.fillColor : AppColors.cardSurface,
+        borderRadius: AppDimensions.borderRadius,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: AppDimensions.borderRadius,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 68),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: AppDimensions.borderRadius,
+              border: Border.all(
+                color: selected ? style.textColor : AppColors.hairlineBorder,
+                width: selected ? 2.0 : AppDimensions.borderWidth,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.cardSurface,
+                    border: Border.all(
+                      color: selected
+                          ? style.textColor
+                          : AppColors.secondaryText,
+                      width: 2,
+                    ),
+                  ),
+                  child: selected
+                      ? Center(
+                          child: Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: style.textColor,
+                            ),
+                          ),
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        status.label,
+                        style: AppTypography.label(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: selected
+                              ? style.textColor
+                              : AppColors.primaryText,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _subtitle,
+                        style: AppTypography.body(
+                          fontSize: 12,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  style.shortCode,
+                  style: AppTypography.mono(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? style.textColor : AppColors.secondaryText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,237 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'package:assetkeyapp/providers/auth_provider.dart';
+import 'package:assetkeyapp/screens/main_shell_screen.dart';
+import 'package:assetkeyapp/theme/app_theme.dart';
+
+/// Screen 03: Technician Registration creating FirebaseAuth user + `users/{uid}` doc.
+class RegisterScreen extends StatefulWidget {
+  const RegisterScreen({super.key});
+
+  @override
+  State<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends State<RegisterScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _fullNameController = TextEditingController();
+  final _staffIdController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _obscurePassword = true;
+
+  static final RegExp _emailRegex = RegExp(
+    r'^[\w\.-]+@[\w\.-]+\.\w{2,}$',
+  );
+
+  @override
+  void dispose() {
+    _fullNameController.dispose();
+    _staffIdController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitRegister() async {
+    final form = _formKey.currentState;
+    if (form == null || !form.validate()) return;
+
+    final authProvider = context.read<AuthProvider>();
+    final ok = await authProvider.register(
+      fullName: _fullNameController.text.trim(),
+      staffId: _staffIdController.text.trim().toUpperCase(),
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
+    );
+
+    if (!mounted || !ok) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const MainShellScreen()),
+      (route) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+
+    return Scaffold(
+      backgroundColor: AppColors.appBackground,
+      appBar: AppBar(
+        title: const Text('Technician Registration'),
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (auth.errorMessage != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.brokenFill,
+                        borderRadius: AppDimensions.borderRadius,
+                        border: Border.all(
+                          color: AppColors.brokenText,
+                          width: AppDimensions.borderWidth,
+                        ),
+                      ),
+                      child: Text(
+                        auth.errorMessage!,
+                        style: AppTypography.mono(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.brokenText,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppColors.cardSurface,
+                      borderRadius: AppDimensions.borderRadius,
+                      border: Border.all(
+                        color: AppColors.hairlineBorder,
+                        width: AppDimensions.borderWidth,
+                      ),
+                    ),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'PROVISION TECHNICIAN PROFILE',
+                            style: AppTypography.sectionHeader(),
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _fullNameController,
+                            textInputAction: TextInputAction.next,
+                            textCapitalization: TextCapitalization.words,
+                            style: AppTypography.body(fontSize: 15),
+                            decoration: const InputDecoration(
+                              labelText: 'Full Name',
+                              hintText: 'e.g., Facility Duty Engineer',
+                              prefixIcon: Icon(Icons.badge_outlined),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Full name is required.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _staffIdController,
+                            textInputAction: TextInputAction.next,
+                            inputFormatters: [UpperCaseTextFormatter()],
+                            style: AppTypography.mono(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Staff / Technician ID',
+                              hintText: 'TECH-104',
+                              prefixIcon: Icon(Icons.qr_code_2),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Staff ID is required (e.g., TECH-104).';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _emailController,
+                            keyboardType: TextInputType.emailAddress,
+                            textInputAction: TextInputAction.next,
+                            autocorrect: false,
+                            style: AppTypography.body(fontSize: 15),
+                            decoration: const InputDecoration(
+                              labelText: 'Email Address',
+                              hintText: 'technician@facility.edu',
+                              prefixIcon: Icon(Icons.alternate_email),
+                            ),
+                            validator: (value) {
+                              final trimmed = value?.trim() ?? '';
+                              if (trimmed.isEmpty) {
+                                return 'Email address is required.';
+                              }
+                              if (!_emailRegex.hasMatch(trimmed)) {
+                                return 'Enter a valid email address.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _passwordController,
+                            obscureText: _obscurePassword,
+                            textInputAction: TextInputAction.done,
+                            onFieldSubmitted: (_) => _submitRegister(),
+                            style: AppTypography.body(fontSize: 15),
+                            decoration: InputDecoration(
+                              labelText: 'Password',
+                              hintText: 'Minimum 6 characters',
+                              prefixIcon: const Icon(Icons.lock_outline),
+                              suffixIcon: IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _obscurePassword = !_obscurePassword;
+                                  });
+                                },
+                                tooltip: _obscurePassword
+                                    ? 'Show password'
+                                    : 'Hide password',
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                ),
+                              ),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.length < 6) {
+                                return 'Password must be at least 6 characters.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 20),
+                          ElevatedButton(
+                            onPressed: auth.isLoading ? null : _submitRegister,
+                            child: auth.isLoading
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: AppColors.cardSurface,
+                                    ),
+                                  )
+                                : const Text('Create Account'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

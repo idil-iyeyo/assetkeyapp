@@ -1,0 +1,441 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'package:assetkeyapp/models/equipment.dart';
+import 'package:assetkeyapp/providers/auth_provider.dart';
+import 'package:assetkeyapp/providers/equipment_provider.dart';
+import 'package:assetkeyapp/services/nfc_service.dart';
+import 'package:assetkeyapp/theme/app_theme.dart';
+
+/// Screen 09: Add / Edit Equipment with Asset ID uniqueness guard and NTAG213 NFC writer.
+class AddEditEquipmentScreen extends StatefulWidget {
+  const AddEditEquipmentScreen({
+    super.key,
+    this.existingEquipment,
+    this.prefilledAssetId,
+  });
+
+  final Equipment? existingEquipment;
+  final String? prefilledAssetId;
+
+  bool get isEditMode => existingEquipment != null;
+
+  @override
+  State<AddEditEquipmentScreen> createState() => _AddEditEquipmentScreenState();
+}
+
+class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _assetIdController;
+  late final TextEditingController _nameController;
+  late final TextEditingController _roomController;
+  late EquipmentStatus _selectedStatus;
+
+  String? _duplicateError;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existingEquipment;
+    _assetIdController = TextEditingController(
+      text: existing?.assetId ??
+          (widget.prefilledAssetId != null
+              ? Equipment.normalizeAssetId(widget.prefilledAssetId!)
+              : ''),
+    );
+    _nameController = TextEditingController(text: existing?.name ?? '');
+    _roomController = TextEditingController(text: existing?.roomLocation ?? '');
+    _selectedStatus = existing?.status ?? EquipmentStatus.working;
+  }
+
+  @override
+  void dispose() {
+    _assetIdController.dispose();
+    _nameController.dispose();
+    _roomController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveEquipment() async {
+    setState(() => _duplicateError = null);
+
+    final form = _formKey.currentState;
+    if (form == null || !form.validate()) return;
+
+    final equipmentProvider = context.read<EquipmentProvider>();
+    final authUser = context.read<AuthProvider>().currentUser;
+    final technicianName = authUser?.staffId ?? 'TECH-000';
+    final normalizedId = Equipment.normalizeAssetId(_assetIdController.text);
+
+    if (widget.isEditMode) {
+      final existing = widget.existingEquipment!;
+      final updated = existing.copyWith(
+        name: _nameController.text.trim(),
+        roomLocation: _roomController.text.trim(),
+        status: _selectedStatus,
+        updatedBy: technicianName,
+      );
+      await equipmentProvider.updateEquipment(
+        updated: updated,
+        previousStatus: existing.status,
+        technicianName: technicianName,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('UPDATED // $normalizedId')),
+      );
+      Navigator.of(context).pop();
+      return;
+    }
+
+    final exists = await equipmentProvider.assetExists(normalizedId);
+    if (!mounted) return;
+    if (exists) {
+      setState(() {
+        _duplicateError =
+            'DUPLICATE_ASSET_ID: "$normalizedId" already exists in registry.';
+      });
+      return;
+    }
+
+    await equipmentProvider.addEquipment(
+      assetId: normalizedId,
+      name: _nameController.text.trim(),
+      roomLocation: _roomController.text.trim(),
+      initialStatus: _selectedStatus,
+      technicianName: technicianName,
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('REGISTERED // $normalizedId')),
+    );
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _openNfcWriteDialog() async {
+    final normalizedId = Equipment.normalizeAssetId(_assetIdController.text);
+    if (normalizedId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('Enter an Asset ID before writing to an NTAG213 tag.'),
+        ),
+      );
+      return;
+    }
+
+    final nfcService = context.read<NfcService>();
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _NfcWriteDialog(
+        assetId: normalizedId,
+        nfcService: nfcService,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isSaving = context.select<EquipmentProvider, bool>(
+      (p) => p.isMutating,
+    );
+
+    return Scaffold(
+      backgroundColor: AppColors.appBackground,
+      appBar: AppBar(
+        title: Text(widget.isEditMode ? 'Edit Equipment' : 'Add Equipment'),
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_duplicateError != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.brokenFill,
+                      borderRadius: AppDimensions.borderRadius,
+                      border: Border.all(
+                        color: AppColors.brokenText,
+                        width: AppDimensions.borderWidth,
+                      ),
+                    ),
+                    child: Text(
+                      _duplicateError!,
+                      style: AppTypography.mono(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.brokenText,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.cardSurface,
+                    borderRadius: AppDimensions.borderRadius,
+                    border: Border.all(
+                      color: AppColors.hairlineBorder,
+                      width: AppDimensions.borderWidth,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'ASSET SPECIFICATION',
+                        style: AppTypography.sectionHeader(),
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _assetIdController,
+                        enabled: !widget.isEditMode,
+                        textInputAction: TextInputAction.next,
+                        inputFormatters: [UpperCaseTextFormatter()],
+                        style: AppTypography.mono(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Asset ID',
+                          hintText: 'e.g., PC-01',
+                          prefixIcon: const Icon(Icons.tag),
+                          helperText: widget.isEditMode
+                              ? 'Primary asset identifier is locked.'
+                              : 'Trimmed uppercase document key (encoded onto NFC tags).',
+                        ),
+                        validator: (value) {
+                          final trimmed = value?.trim() ?? '';
+                          if (trimmed.isEmpty) {
+                            return 'Asset ID is required.';
+                          }
+                          if (trimmed.contains('/')) {
+                            return 'Asset ID cannot contain "/".';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _nameController,
+                        textInputAction: TextInputAction.next,
+                        style: AppTypography.body(fontSize: 15),
+                        decoration: const InputDecoration(
+                          labelText: 'Equipment Name',
+                          hintText: 'e.g., Digital Storage Oscilloscope',
+                          prefixIcon: Icon(Icons.precision_manufacturing_outlined),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Equipment name is required.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _roomController,
+                        textInputAction: TextInputAction.done,
+                        style: AppTypography.body(fontSize: 15),
+                        decoration: const InputDecoration(
+                          labelText: 'Room Location',
+                          hintText: 'e.g., Lab Room B-204',
+                          prefixIcon: Icon(Icons.location_on_outlined),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Room location is required.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      DropdownButtonFormField<EquipmentStatus>(
+                        initialValue: _selectedStatus,
+                        decoration: const InputDecoration(
+                          labelText: 'Initial Status',
+                          prefixIcon: Icon(Icons.flag_outlined),
+                        ),
+                        items: EquipmentStatus.values.map((status) {
+                          return DropdownMenuItem<EquipmentStatus>(
+                            value: status,
+                            child: Text(
+                              status.label,
+                              style: AppTypography.label(fontSize: 14),
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _selectedStatus = value);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: isSaving ? null : _openNfcWriteDialog,
+                  icon: const Icon(
+                    Icons.nfc_sharp,
+                    color: AppColors.calibrationOrange,
+                  ),
+                  label: const Text('Write ID to NFC Tag'),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: isSaving ? null : _saveEquipment,
+                  icon: isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.cardSurface,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined),
+                  label: Text(isSaving ? 'Saving...' : 'Save Equipment'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NfcWriteDialog extends StatefulWidget {
+  const _NfcWriteDialog({
+    required this.assetId,
+    required this.nfcService,
+  });
+
+  final String assetId;
+  final NfcService nfcService;
+
+  @override
+  State<_NfcWriteDialog> createState() => _NfcWriteDialogState();
+}
+
+class _NfcWriteDialogState extends State<_NfcWriteDialog> {
+  String _status = 'INITIALIZING NFC WRITER...';
+  bool _completed = false;
+  bool _isError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _beginWrite();
+  }
+
+  @override
+  void dispose() {
+    widget.nfcService.stopSession();
+    super.dispose();
+  }
+
+  Future<void> _beginWrite() async {
+    final availability = await widget.nfcService.checkAvailability();
+    if (!mounted) return;
+    if (availability != NfcHardwareState.enabled) {
+      setState(() {
+        _isError = true;
+        _status = availability == NfcHardwareState.disabled
+            ? 'NFC_DISABLED: Enable NFC radio in device settings.'
+            : 'NO_NFC_HARDWARE: NTAG213 encoding requires physical NFC hardware.';
+      });
+      return;
+    }
+
+    setState(() {
+      _status = 'HOLD BLANK NTAG213 TAG NEAR ANTENNA TO ENCODE "${widget.assetId}"';
+    });
+
+    await widget.nfcService.startWriteSession(
+      assetId: widget.assetId,
+      onWriteSuccess: (encodedId) {
+        if (!mounted) return;
+        setState(() {
+          _completed = true;
+          _isError = false;
+          _status = 'WRITE_OK // NDEF TEXT "$encodedId" ENCODED';
+        });
+      },
+      onError: (message) {
+        if (!mounted) return;
+        setState(() {
+          _isError = true;
+          _status = message;
+        });
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Row(
+        children: [
+          const Icon(Icons.nfc_sharp, color: AppColors.calibrationOrange),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Encode NTAG213 Tag',
+              style: AppTypography.heading(fontSize: 18),
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: _completed
+                  ? AppColors.workingFill
+                  : (_isError ? AppColors.brokenFill : AppColors.appBackground),
+              borderRadius: AppDimensions.borderRadius,
+              border: Border.all(
+                color: _completed
+                    ? AppColors.workingText
+                    : (_isError
+                          ? AppColors.brokenText
+                          : AppColors.hairlineBorder),
+                width: AppDimensions.borderWidth,
+              ),
+            ),
+            child: Text(
+              _status,
+              style: AppTypography.mono(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: _completed
+                    ? AppColors.workingText
+                    : (_isError ? AppColors.brokenText : AppColors.primaryText),
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(_completed ? 'Done' : 'Cancel'),
+        ),
+      ],
+    );
+  }
+}
