@@ -130,8 +130,16 @@ class EquipmentProvider extends ChangeNotifier {
   }
 
   void setActiveTab(int index) {
-    if (_activeTabIndex == index) return;
-    _activeTabIndex = index;
+    final clamped = index.clamp(0, 1);
+    if (_activeTabIndex == clamped) return;
+    _activeTabIndex = clamped;
+    notifyListeners();
+  }
+
+  /// Switches shell to Directory tab with an optional status filter without opening the keyboard.
+  void switchToDirectory({EquipmentStatus? filter}) {
+    _statusFilter = filter;
+    _activeTabIndex = 1;
     notifyListeners();
   }
 

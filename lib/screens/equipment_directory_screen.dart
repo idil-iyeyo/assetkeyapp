@@ -6,6 +6,7 @@ import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/providers/equipment_provider.dart';
 import 'package:assetkeyapp/screens/add_edit_equipment_screen.dart';
 import 'package:assetkeyapp/screens/equipment_details_screen.dart';
+import 'package:assetkeyapp/screens/profile_screen.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/widgets/equipment_card.dart';
 
@@ -87,46 +88,36 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
     );
   }
 
+  int _countForStatus(EquipmentProvider provider, EquipmentStatus status) {
+    return switch (status) {
+      EquipmentStatus.working => provider.workingCount,
+      EquipmentStatus.needsService => provider.needsServiceCount,
+      EquipmentStatus.broken => provider.brokenCount,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<EquipmentProvider>();
     final items = provider.filteredEquipment;
+    final hasActiveFilter =
+        provider.statusFilter != null || provider.searchQuery.trim().isNotEmpty;
 
     return Scaffold(
       backgroundColor: AppColors.appBackground,
       appBar: AppBar(
         title: const Text('Equipment Directory'),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.calibrationOrange,
-                  borderRadius: BorderRadius.circular(4),
+          IconButton(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ProfileScreen(),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.qr_code_scanner,
-                      size: 14,
-                      color: AppColors.cardSurface,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      'HID READY',
-                      style: AppTypography.mono(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.cardSurface,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+              );
+            },
+            tooltip: 'Technician Profile',
+            icon: const Icon(Icons.account_circle_outlined),
           ),
         ],
       ),
@@ -150,7 +141,6 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                 TextField(
                   controller: _searchController,
                   focusNode: _searchFocusNode,
-                  autofocus: true,
                   textInputAction: TextInputAction.search,
                   onChanged: provider.setSearchQuery,
                   onSubmitted: _handleHidSubmit,
@@ -174,7 +164,37 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                             tooltip: 'Clear search',
                             icon: const Icon(Icons.close),
                           )
-                        : null,
+                        : Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.appBackground,
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                      color: AppColors.hairlineBorder,
+                                      width: 1.2,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'HID',
+                                    style: AppTypography.mono(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.secondaryText,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -183,7 +203,7 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                   child: Row(
                     children: [
                       _FilterChipButton(
-                        label: 'All',
+                        label: 'All (${provider.totalCount})',
                         selected: provider.statusFilter == null,
                         onTap: () => provider.setStatusFilter(null),
                       ),
@@ -192,7 +212,8 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: _FilterChipButton(
-                            label: status.label,
+                            label:
+                                '${status.label} (${_countForStatus(provider, status)})',
                             selected: provider.statusFilter == status,
                             onTap: () => provider.setStatusFilter(status),
                           ),
@@ -204,6 +225,46 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
               ],
             ),
           ),
+          if (hasActiveFilter)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              decoration: const BoxDecoration(
+                color: AppColors.appBackground,
+                border: Border(
+                  bottom: BorderSide(
+                    color: AppColors.hairlineBorder,
+                    width: 1.0,
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'SHOWING ${items.length} OF ${provider.totalCount} ASSETS',
+                      style: AppTypography.mono(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.secondaryText,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      _searchController.clear();
+                      provider.clearFilters();
+                    },
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(44, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: AppColors.calibrationOrangeFill,
+                    ),
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: provider.isLoading
                 ? const Center(
@@ -257,6 +318,8 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                     ),
                   )
                 : ListView.separated(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
                     itemCount: items.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -306,31 +369,34 @@ class _FilterChipButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
+    return Material(
+      color: selected
+          ? AppColors.calibrationOrangeFill
+          : AppColors.appBackground,
       borderRadius: AppDimensions.borderRadius,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 40),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? AppColors.calibrationOrange
-              : AppColors.appBackground,
-          borderRadius: AppDimensions.borderRadius,
-          border: Border.all(
-            color: selected
-                ? AppColors.calibrationOrange
-                : AppColors.hairlineBorder,
-            width: AppDimensions.borderWidth,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppDimensions.borderRadius,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: AppDimensions.borderRadius,
+            border: Border.all(
+              color: selected
+                  ? AppColors.calibrationOrangeFill
+                  : AppColors.hairlineBorder,
+              width: AppDimensions.borderWidth,
+            ),
           ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: AppTypography.label(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: selected ? AppColors.cardSurface : AppColors.primaryText,
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: AppTypography.label(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: selected ? AppColors.cardSurface : AppColors.primaryText,
+            ),
           ),
         ),
       ),

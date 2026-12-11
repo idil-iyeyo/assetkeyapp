@@ -88,6 +88,7 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.all(16),
           child: Form(
             key: _formKey,
@@ -208,22 +209,38 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
                     return null;
                   },
                 ),
-                const SizedBox(height: 20),
-                ElevatedButton.icon(
-                  onPressed: isSaving ? null : _saveLogEntry,
-                  icon: isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColors.cardSurface,
-                          ),
-                        )
-                      : const Icon(Icons.save_outlined),
-                  label: Text(isSaving ? 'Committing Batch...' : 'Save Log Entry'),
-                ),
               ],
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppColors.cardSurface,
+          border: Border(
+            top: BorderSide(
+              color: AppColors.hairlineBorder,
+              width: AppDimensions.borderWidth,
+            ),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: ElevatedButton.icon(
+              onPressed: isSaving ? null : _saveLogEntry,
+              icon: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.cardSurface,
+                      ),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: Text(isSaving ? 'Committing Batch...' : 'Save Log Entry'),
             ),
           ),
         ),

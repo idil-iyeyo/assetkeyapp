@@ -45,43 +45,61 @@ class EquipmentCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.appBackground,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: AppColors.primarySlate,
-                        width: 1.2,
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
                       ),
-                    ),
-                    child: Text(
-                      equipment.assetId,
-                      style: AppTypography.mono(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primarySlate,
+                      decoration: BoxDecoration(
+                        color: AppColors.appBackground,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: AppColors.primarySlate,
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Text(
+                        equipment.assetId,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.mono(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primarySlate,
+                        ),
                       ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   StatusBadge(status: equipment.status, compact: true),
                 ],
               ),
               const SizedBox(height: 10),
-              Text(
-                equipment.name,
-                style: AppTypography.heading(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primaryText,
-                  letterSpacing: -0.2,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      equipment.name,
+                      style: AppTypography.heading(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryText,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(
+                    Icons.chevron_right,
+                    size: 20,
+                    color: AppColors.secondaryText,
+                  ),
+                ],
               ),
               const SizedBox(height: 6),
               Row(
@@ -91,7 +109,7 @@ class EquipmentCard extends StatelessWidget {
                     size: 15,
                     color: AppColors.secondaryText,
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 5),
                   Expanded(
                     child: Text(
                       equipment.roomLocation,
@@ -104,14 +122,28 @@ class EquipmentCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${_timestampFormat.format(equipment.lastInspectedAt)} · ${equipment.updatedBy}',
-                    style: AppTypography.mono(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.secondaryText,
-                      letterSpacing: 0.2,
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.schedule,
+                    size: 14,
+                    color: AppColors.secondaryText,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      '${_timestampFormat.format(equipment.lastInspectedAt)} · ${equipment.updatedBy}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.mono(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.secondaryText,
+                        letterSpacing: 0.2,
+                      ),
                     ),
                   ),
                 ],

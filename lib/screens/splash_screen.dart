@@ -76,96 +76,109 @@ class _SplashScreenState extends State<SplashScreen> {
     return Scaffold(
       backgroundColor: AppColors.appBackground,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Spacer(),
-              Center(
-                child: Container(
-                  width: 108,
-                  height: 108,
-                  decoration: BoxDecoration(
-                    color: AppColors.cardSurface,
-                    borderRadius: AppDimensions.borderRadius,
-                    border: Border.all(
-                      color: AppColors.primarySlate,
-                      width: 2,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: IntrinsicHeight(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Spacer(),
+                        const SizedBox(height: 24),
+                        Center(
+                          child: Container(
+                            width: 108,
+                            height: 108,
+                            decoration: BoxDecoration(
+                              color: AppColors.cardSurface,
+                              borderRadius: AppDimensions.borderRadius,
+                              border: Border.all(
+                                color: AppColors.primarySlate,
+                                width: 2,
+                              ),
+                            ),
+                            child: const CustomPaint(
+                              painter: _AssetKeyLogoPainter(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        Text(
+                          'ASSETKEY',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.heading(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primarySlate,
+                            letterSpacing: 2.2,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'FACILITY EQUIPMENT & MAINTENANCE TRACKER',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.secondaryText,
+                            letterSpacing: 0.9,
+                          ),
+                        ),
+                        const SizedBox(height: 36),
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: AppColors.cardSurface,
+                            borderRadius: AppDimensions.borderRadius,
+                            border: Border.all(
+                              color: AppColors.hairlineBorder,
+                              width: AppDimensions.borderWidth,
+                            ),
+                          ),
+                          child: const LinearProgressIndicator(
+                            minHeight: 6,
+                            backgroundColor: AppColors.appBackground,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              AppColors.calibrationOrange,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'SYS_BOOT // VERIFYING AUTHENTICATION SESSION',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.secondaryText,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 20),
+                          child: Text(
+                            'UN SDG 9 · TARGETS 9.1 & 9.4 COMPLIANT LOGBOOK',
+                            textAlign: TextAlign.center,
+                            style: AppTypography.mono(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.secondaryText,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: const CustomPaint(
-                    painter: _AssetKeyLogoPainter(),
-                  ),
                 ),
               ),
-              const SizedBox(height: 24),
-              Text(
-                'ASSETKEY',
-                textAlign: TextAlign.center,
-                style: AppTypography.heading(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primarySlate,
-                  letterSpacing: 2.2,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'FACILITY EQUIPMENT & MAINTENANCE TRACKER',
-                textAlign: TextAlign.center,
-                style: AppTypography.mono(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.secondaryText,
-                  letterSpacing: 0.9,
-                ),
-              ),
-              const SizedBox(height: 36),
-              Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: AppColors.cardSurface,
-                  borderRadius: AppDimensions.borderRadius,
-                  border: Border.all(
-                    color: AppColors.hairlineBorder,
-                    width: AppDimensions.borderWidth,
-                  ),
-                ),
-                child: const LinearProgressIndicator(
-                  minHeight: 6,
-                  backgroundColor: AppColors.appBackground,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    AppColors.calibrationOrange,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'SYS_BOOT // VERIFYING AUTHENTICATION SESSION',
-                textAlign: TextAlign.center,
-                style: AppTypography.mono(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.secondaryText,
-                ),
-              ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 20),
-                child: Text(
-                  'UN SDG 9 · TARGETS 9.1 & 9.4 COMPLIANT LOGBOOK',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.mono(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.secondaryText,
-                  ),
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

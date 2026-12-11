@@ -67,50 +67,60 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
     final technicianName = authUser?.staffId ?? 'TECH-000';
     final normalizedId = Equipment.normalizeAssetId(_assetIdController.text);
 
-    if (widget.isEditMode) {
-      final existing = widget.existingEquipment!;
-      final updated = existing.copyWith(
+    try {
+      if (widget.isEditMode) {
+        final existing = widget.existingEquipment!;
+        final updated = existing.copyWith(
+          name: _nameController.text.trim(),
+          roomLocation: _roomController.text.trim(),
+          status: _selectedStatus,
+          updatedBy: technicianName,
+        );
+        await equipmentProvider.updateEquipment(
+          updated: updated,
+          previousStatus: existing.status,
+          technicianName: technicianName,
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('UPDATED // $normalizedId')),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
+
+      final exists = await equipmentProvider.assetExists(normalizedId);
+      if (!mounted) return;
+      if (exists) {
+        setState(() {
+          _duplicateError =
+              'DUPLICATE_ASSET_ID: "$normalizedId" already exists in registry.';
+        });
+        return;
+      }
+
+      await equipmentProvider.addEquipment(
+        assetId: normalizedId,
         name: _nameController.text.trim(),
         roomLocation: _roomController.text.trim(),
-        status: _selectedStatus,
-        updatedBy: technicianName,
-      );
-      await equipmentProvider.updateEquipment(
-        updated: updated,
-        previousStatus: existing.status,
+        initialStatus: _selectedStatus,
         technicianName: technicianName,
       );
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('UPDATED // $normalizedId')),
+        SnackBar(content: Text('REGISTERED // $normalizedId')),
       );
       Navigator.of(context).pop();
-      return;
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('SAVE FAILED: $e'),
+        ),
+      );
     }
-
-    final exists = await equipmentProvider.assetExists(normalizedId);
-    if (!mounted) return;
-    if (exists) {
-      setState(() {
-        _duplicateError =
-            'DUPLICATE_ASSET_ID: "$normalizedId" already exists in registry.';
-      });
-      return;
-    }
-
-    await equipmentProvider.addEquipment(
-      assetId: normalizedId,
-      name: _nameController.text.trim(),
-      roomLocation: _roomController.text.trim(),
-      initialStatus: _selectedStatus,
-      technicianName: technicianName,
-    );
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('REGISTERED // $normalizedId')),
-    );
-    Navigator.of(context).pop();
   }
 
   Future<void> _openNfcWriteDialog() async {
@@ -149,6 +159,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.all(16),
           child: Form(
             key: _formKey,
@@ -260,15 +271,20 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                       const SizedBox(height: 14),
                       DropdownButtonFormField<EquipmentStatus>(
                         initialValue: _selectedStatus,
-                        decoration: const InputDecoration(
-                          labelText: 'Initial Status',
-                          prefixIcon: Icon(Icons.flag_outlined),
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: widget.isEditMode
+                              ? 'Operational Status'
+                              : 'Initial Status',
+                          prefixIcon: const Icon(Icons.flag_outlined),
                         ),
                         items: EquipmentStatus.values.map((status) {
                           return DropdownMenuItem<EquipmentStatus>(
                             value: status,
                             child: Text(
                               status.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: AppTypography.label(fontSize: 14),
                             ),
                           );
@@ -291,22 +307,38 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                   ),
                   label: const Text('Write ID to NFC Tag'),
                 ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: isSaving ? null : _saveEquipment,
-                  icon: isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColors.cardSurface,
-                          ),
-                        )
-                      : const Icon(Icons.save_outlined),
-                  label: Text(isSaving ? 'Saving...' : 'Save Equipment'),
-                ),
               ],
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppColors.cardSurface,
+          border: Border(
+            top: BorderSide(
+              color: AppColors.hairlineBorder,
+              width: AppDimensions.borderWidth,
+            ),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: ElevatedButton.icon(
+              onPressed: isSaving ? null : _saveEquipment,
+              icon: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.cardSurface,
+                      ),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: Text(isSaving ? 'Saving...' : 'Save Equipment'),
             ),
           ),
         ),

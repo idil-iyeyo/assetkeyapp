@@ -82,6 +82,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -89,7 +90,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.calibrationOrange,
+                                color: AppColors.calibrationOrangeFill,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
@@ -101,15 +102,19 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                             ),
-                            const Spacer(),
-                            Text(
-                              auth.isLocalFallbackMode
-                                  ? 'LOCAL_SANDBOX'
-                                  : 'CLOUD_AUTH',
-                              style: AppTypography.mono(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.hairlineBorder,
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                auth.isLocalFallbackMode
+                                    ? 'LOCAL_SANDBOX'
+                                    : 'CLOUD_AUTH',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.mono(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.hairlineBorder,
+                                ),
                               ),
                             ),
                           ],
@@ -181,128 +186,143 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     child: Form(
                       key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          TextFormField(
-                            controller: _emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            textInputAction: TextInputAction.next,
-                            autocorrect: false,
-                            style: AppTypography.body(fontSize: 15),
-                            decoration: const InputDecoration(
-                              labelText: 'Email Address',
-                              hintText: 'tech104@facility.local',
-                              prefixIcon: Icon(Icons.alternate_email),
+                      child: AutofillGroup(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TextFormField(
+                              controller: _emailController,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              autocorrect: false,
+                              autofillHints: const [AutofillHints.email],
+                              onChanged: (_) =>
+                                  context.read<AuthProvider>().clearError(),
+                              style: AppTypography.body(fontSize: 15),
+                              decoration: const InputDecoration(
+                                labelText: 'Email Address',
+                                hintText: 'tech104@facility.local',
+                                prefixIcon: Icon(Icons.alternate_email),
+                              ),
+                              validator: (value) {
+                                final trimmed = value?.trim() ?? '';
+                                if (trimmed.isEmpty) {
+                                  return 'Email address is required.';
+                                }
+                                if (!_emailRegex.hasMatch(trimmed)) {
+                                  return 'Enter a valid email address.';
+                                }
+                                return null;
+                              },
                             ),
-                            validator: (value) {
-                              final trimmed = value?.trim() ?? '';
-                              if (trimmed.isEmpty) {
-                                return 'Email address is required.';
-                              }
-                              if (!_emailRegex.hasMatch(trimmed)) {
-                                return 'Enter a valid email address.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 14),
-                          TextFormField(
-                            controller: _passwordController,
-                            obscureText: _obscurePassword,
-                            textInputAction: TextInputAction.done,
-                            onFieldSubmitted: (_) => _submitSignIn(),
-                            style: AppTypography.body(fontSize: 15),
-                            decoration: InputDecoration(
-                              labelText: 'Password',
-                              hintText: 'Minimum 6 characters',
-                              prefixIcon: const Icon(Icons.lock_outline),
-                              suffixIcon: IconButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _obscurePassword = !_obscurePassword;
-                                  });
-                                },
-                                tooltip: _obscurePassword
-                                    ? 'Show password'
-                                    : 'Hide password',
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _passwordController,
+                              obscureText: _obscurePassword,
+                              textInputAction: TextInputAction.done,
+                              autofillHints: const [AutofillHints.password],
+                              onChanged: (_) =>
+                                  context.read<AuthProvider>().clearError(),
+                              onFieldSubmitted: (_) => _submitSignIn(),
+                              style: AppTypography.body(fontSize: 15),
+                              decoration: InputDecoration(
+                                labelText: 'Password',
+                                hintText: 'Minimum 6 characters',
+                                prefixIcon: const Icon(Icons.lock_outline),
+                                suffixIcon: IconButton(
+                                  onPressed: () {
+                                    setState(() {
+                                      _obscurePassword = !_obscurePassword;
+                                    });
+                                  },
+                                  tooltip: _obscurePassword
+                                      ? 'Show password'
+                                      : 'Hide password',
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
                                 ),
                               ),
+                              validator: (value) {
+                                if (value == null || value.length < 6) {
+                                  return 'Password must be at least 6 characters.';
+                                }
+                                return null;
+                              },
                             ),
-                            validator: (value) {
-                              if (value == null || value.length < 6) {
-                                return 'Password must be at least 6 characters.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 20),
-                          ElevatedButton(
-                            onPressed: auth.isLoading ? null : _submitSignIn,
-                            child: auth.isLoading
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.2,
-                                      color: AppColors.cardSurface,
-                                    ),
-                                  )
-                                : const Text('Sign In'),
-                          ),
-                        ],
+                            const SizedBox(height: 20),
+                            ElevatedButton(
+                              onPressed: auth.isLoading ? null : _submitSignIn,
+                              child: auth.isLoading
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: AppColors.cardSurface,
+                                      ),
+                                    )
+                                  : const Text('Sign In'),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                   if (auth.isLocalFallbackMode) ...[
                     const SizedBox(height: 12),
-                    InkWell(
-                      onTap: _fillDemoCredential,
+                    Material(
+                      color: AppColors.cardSurface,
                       borderRadius: AppDimensions.borderRadius,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.cardSurface,
-                          borderRadius: AppDimensions.borderRadius,
-                          border: Border.all(
-                            color: AppColors.hairlineBorder,
-                            width: AppDimensions.borderWidth,
+                      child: InkWell(
+                        onTap: _fillDemoCredential,
+                        borderRadius: AppDimensions.borderRadius,
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
                           ),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.terminal,
-                              size: 16,
-                              color: AppColors.calibrationOrange,
+                          decoration: BoxDecoration(
+                            borderRadius: AppDimensions.borderRadius,
+                            border: Border.all(
+                              color: AppColors.hairlineBorder,
+                              width: AppDimensions.borderWidth,
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'FILL SANDBOX CREDENTIAL · TECH-104',
-                                style: AppTypography.mono(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.primarySlate,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              'AUTOFILL',
-                              style: AppTypography.mono(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.terminal,
+                                size: 16,
                                 color: AppColors.calibrationOrange,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'FILL SANDBOX CREDENTIAL · TECH-104',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.mono(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primarySlate,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'AUTOFILL',
+                                style: AppTypography.mono(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.calibrationOrangeFill,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

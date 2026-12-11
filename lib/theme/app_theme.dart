@@ -10,6 +10,9 @@ abstract final class AppColors {
   /// Secondary Accent: NFC Scan Triggers, Focus Rings, Active Chips (Calibration Signal Orange)
   static const Color calibrationOrange = Color(0xFFE06D1B);
 
+  /// Accessible WCAG-AA orange fill (4.58:1 contrast with white text) for filled buttons, chips, and badges
+  static const Color calibrationOrangeFill = Color(0xFFC45508);
+
   /// App Background: Low-glare field canvas (Anodized Cool Gray)
   static const Color appBackground = Color(0xFFF4F5F7);
 
@@ -387,7 +390,7 @@ abstract final class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: AppColors.cardSurface,
-        selectedColor: AppColors.calibrationOrange,
+        selectedColor: AppColors.calibrationOrangeFill,
         elevation: 0,
         pressElevation: 0,
         shadowColor: Colors.transparent,

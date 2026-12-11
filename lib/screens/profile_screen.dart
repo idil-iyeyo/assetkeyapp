@@ -11,6 +11,39 @@ class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   Future<void> _handleSignOut(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(
+            'Sign Out?',
+            style: AppTypography.heading(fontSize: 18),
+          ),
+          content: Text(
+            'You will need to sign in again to access facility inspection logs.',
+            style: AppTypography.body(
+              fontSize: 14,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.brokenText,
+              ),
+              child: const Text('Sign Out'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !context.mounted) return;
+
     final authProvider = context.read<AuthProvider>();
     await authProvider.signOut();
     if (!context.mounted) return;
@@ -47,45 +80,54 @@ class ProfileScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySlate,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        user?.staffId ?? 'TECH-000',
-                        style: AppTypography.mono(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.cardSurface,
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySlate,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          user?.staffId ?? 'TECH-000',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.mono(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.cardSurface,
+                          ),
                         ),
                       ),
                     ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.workingFill,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color: AppColors.workingText,
-                          width: 1.2,
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
                         ),
-                      ),
-                      child: Text(
-                        (user?.role ?? 'technician').toUpperCase(),
-                        style: AppTypography.mono(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.workingText,
+                        decoration: BoxDecoration(
+                          color: AppColors.workingFill,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: AppColors.workingText,
+                            width: 1.2,
+                          ),
+                        ),
+                        child: Text(
+                          (user?.role ?? 'technician').toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.workingText,
+                          ),
                         ),
                       ),
                     ),
@@ -160,7 +202,7 @@ class ProfileScreen extends StatelessWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.calibrationOrange,
+                        color: AppColors.calibrationOrangeFill,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(

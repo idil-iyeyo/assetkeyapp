@@ -108,51 +108,69 @@ class EquipmentDetailsScreen extends StatelessWidget {
                 label: const Text('Update Status / Log Issue'),
               ),
               const SizedBox(height: 22),
-              Text(
-                'MAINTENANCE HISTORY',
-                style: AppTypography.sectionHeader(),
-              ),
-              const SizedBox(height: 10),
               StreamBuilder<List<MaintenanceLog>>(
                 stream: provider.watchMaintenanceLogs(equipment.assetId),
                 builder: (context, logSnapshot) {
-                  if (logSnapshot.connectionState == ConnectionState.waiting &&
-                      !logSnapshot.hasData) {
-                    return const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          color: AppColors.primarySlate,
-                        ),
-                      ),
-                    );
-                  }
-
                   final logs = logSnapshot.data ?? const <MaintenanceLog>[];
-                  if (logs.isEmpty) {
-                    return Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.cardSurface,
-                        borderRadius: AppDimensions.borderRadius,
-                        border: Border.all(
-                          color: AppColors.hairlineBorder,
-                          width: AppDimensions.borderWidth,
-                        ),
-                      ),
-                      child: Text(
-                        'NO MAINTENANCE LOGS RECORDED',
-                        style: AppTypography.mono(
-                          fontSize: 12,
-                          color: AppColors.secondaryText,
-                        ),
-                      ),
-                    );
-                  }
+                  final entryWord = logs.length == 1 ? 'ENTRY' : 'ENTRIES';
 
                   return Column(
-                    children: logs
-                        .map(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'MAINTENANCE HISTORY',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.sectionHeader(),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${logs.length} $entryWord',
+                            style: AppTypography.mono(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.secondaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (logSnapshot.connectionState ==
+                              ConnectionState.waiting &&
+                          !logSnapshot.hasData)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: AppColors.primarySlate,
+                            ),
+                          ),
+                        )
+                      else if (logs.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: AppColors.cardSurface,
+                            borderRadius: AppDimensions.borderRadius,
+                            border: Border.all(
+                              color: AppColors.hairlineBorder,
+                              width: AppDimensions.borderWidth,
+                            ),
+                          ),
+                          child: Text(
+                            'NO MAINTENANCE LOGS RECORDED',
+                            style: AppTypography.mono(
+                              fontSize: 12,
+                              color: AppColors.secondaryText,
+                            ),
+                          ),
+                        )
+                      else
+                        ...logs.map(
                           (log) => Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: _MaintenanceLogTile(
@@ -162,8 +180,8 @@ class EquipmentDetailsScreen extends StatelessWidget {
                               ),
                             ),
                           ),
-                        )
-                        .toList(),
+                        ),
+                    ],
                   );
                 },
               ),
@@ -200,26 +218,31 @@ class _EquipmentHeaderCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.primarySlate,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  equipment.assetId,
-                  style: AppTypography.mono(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.cardSurface,
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySlate,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    equipment.assetId,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.mono(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.cardSurface,
+                    ),
                   ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               StatusBadge(status: equipment.status),
             ],
           ),
@@ -316,7 +339,6 @@ class _MaintenanceLogTile extends StatelessWidget {
     final newStyle = EquipmentStatusStyle.of(log.newStatus);
 
     return Container(
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.cardSurface,
         borderRadius: AppDimensions.borderRadius,
@@ -325,56 +347,96 @@ class _MaintenanceLogTile extends StatelessWidget {
           width: AppDimensions.borderWidth,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppDimensions.radiusValue - 1),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                timestampText,
-                style: AppTypography.mono(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.secondaryText,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                log.technicianName,
-                style: AppTypography.mono(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primarySlate,
+              Container(width: 4, color: newStyle.textColor),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              timestampText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.mono(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              log.technicianName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.mono(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primarySlate,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: newStyle.fillColor,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: newStyle.textColor,
+                            width: 1.2,
+                          ),
+                        ),
+                        child: Text(
+                          log.transitionLabel,
+                          style: AppTypography.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: newStyle.textColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (log.note.isEmpty)
+                        Text(
+                          'No remarks recorded.',
+                          style: AppTypography.body(
+                            fontSize: 13,
+                            color: AppColors.secondaryText,
+                          ).copyWith(fontStyle: FontStyle.italic),
+                        )
+                      else
+                        Text(
+                          log.note,
+                          style: AppTypography.body(
+                            fontSize: 14,
+                            color: AppColors.primaryText,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: newStyle.fillColor,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: newStyle.textColor, width: 1.2),
-            ),
-            child: Text(
-              log.transitionLabel,
-              style: AppTypography.mono(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: newStyle.textColor,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            log.note,
-            style: AppTypography.body(
-              fontSize: 14,
-              color: AppColors.primaryText,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

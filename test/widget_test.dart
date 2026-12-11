@@ -14,6 +14,7 @@ import 'package:assetkeyapp/screens/main_shell_screen.dart';
 import 'package:assetkeyapp/screens/profile_screen.dart';
 import 'package:assetkeyapp/screens/register_screen.dart';
 import 'package:assetkeyapp/screens/update_status_screen.dart';
+import 'package:assetkeyapp/widgets/kpi_counter_tile.dart';
 import 'package:assetkeyapp/widgets/nfc_scan_sheet.dart';
 import 'package:assetkeyapp/services/auth_service.dart';
 import 'package:assetkeyapp/services/firestore_service.dart';
@@ -116,11 +117,13 @@ void main() {
         await tester.pumpAndSettle();
 
         // Screen 04: Dashboard renders live KPI counts (2 Working, 1 Needs Service, 2 Broken)
+        // plus bottom Scan button and top-right Profile icon
         expect(find.byType(MainShellScreen), findsOneWidget);
         expect(find.text('AssetKey Dashboard'), findsOneWidget);
         expect(find.text('02'), findsNWidgets(2));
         expect(find.text('01'), findsOneWidget);
-        expect(find.text('SCAN NFC TAG'), findsOneWidget);
+        expect(find.text('Scan'), findsOneWidget);
+        expect(find.byTooltip('Technician Profile'), findsOneWidget);
         expect(find.text('HV-04'), findsOneWidget);
         expect(find.text('SC-03'), findsOneWidget);
         await tester.drag(find.text('HV-04'), const Offset(0, -300));
@@ -237,19 +240,16 @@ void main() {
 
         expect(find.byType(MainShellScreen), findsOneWidget);
 
-        // Open Screen 06: NfcScanSheet and tap Enter ID Manually
-        await tester.tap(find.text('SCAN NFC TAG'));
+        // Open Screen 06: NfcScanSheet from center bottom Scan button -> tap Add New Asset
+        await tester.tap(find.text('Scan'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         expect(find.byType(NfcScanSheet), findsOneWidget);
+        expect(find.text('Scan NFC'), findsOneWidget);
+        expect(find.text('Key In ID'), findsOneWidget);
 
-        await tester.ensureVisible(find.text('Enter ID Manually'));
-        await tester.tap(find.text('Enter ID Manually'));
-        await tester.pumpAndSettle();
-        expect(find.text('Equipment Directory'), findsOneWidget);
-
-        // Open Screen 09: AddEditEquipmentScreen via + Add Asset FAB
-        await tester.tap(find.text('Add Asset'));
+        await tester.ensureVisible(find.text('Add New Asset'));
+        await tester.tap(find.text('Add New Asset'));
         await tester.pumpAndSettle();
         expect(find.byType(AddEditEquipmentScreen), findsOneWidget);
 
@@ -283,11 +283,14 @@ void main() {
         await tester.tap(find.text('Save Equipment'));
         await tester.pumpAndSettle();
 
+        // Switch to Directory to verify newly registered Working asset OSC-09
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
         expect(find.text('OSC-09'), findsOneWidget);
 
-        // Switch to Screen 10: ProfileScreen -> verify TECH-205, SDG 9, and Sign Out
+        // Switch to Screen 10: ProfileScreen via top-right Profile icon -> verify TECH-205, SDG 9, and Sign Out
         await tester.pump(const Duration(seconds: 5));
-        await tester.tap(find.text('Profile'));
+        await tester.tap(find.byTooltip('Technician Profile'));
         await tester.pumpAndSettle();
         expect(find.byType(ProfileScreen), findsOneWidget);
         expect(find.text('TECH-205'), findsOneWidget);
@@ -299,7 +302,194 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Sign Out'));
         await tester.pumpAndSettle();
+        expect(find.text('Sign Out?'), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Sign Out'),
+          ),
+        );
+        await tester.pumpAndSettle();
         expect(find.byType(LoginScreen), findsOneWidget);
+      },
+    );
+  });
+
+  group('UX & Responsive Layout Regressions', () {
+    testWidgets(
+      'Narrow 360x640 viewport with 1.35x text scale renders key screens without overflow',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        tester.platformDispatcher.textScaleFactorTestValue = 1.35;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+        final nfcService = NfcService();
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: nfcService,
+            firebaseConfigured: false,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(LoginScreen), findsOneWidget);
+
+        // Autofill demo credential & sign in
+        await tester.ensureVisible(find.text('AUTOFILL'));
+        await tester.tap(find.text('AUTOFILL'));
+        await tester.pump();
+        await tester.ensureVisible(
+          find.widgetWithText(ElevatedButton, 'Sign In'),
+        );
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Dashboard with scaled KPI tiles, bottom bar & top-right Profile icon
+        expect(find.text('NEEDS SERVICE'), findsOneWidget);
+        expect(find.text('Scan'), findsOneWidget);
+        expect(find.byTooltip('Technician Profile'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Open Scan popup on narrow viewport & verify both Scan NFC and Key In ID modes
+        await tester.tap(find.text('Scan'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(NfcScanSheet), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Key In ID'));
+        await tester.pumpAndSettle();
+        expect(find.text('Look Up Asset'), findsOneWidget);
+        expect(find.text('Add New Asset'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Close sheet via Close icon
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+
+        // Navigate to Details -> Edit -> verify Operational Status label
+        await tester.ensureVisible(find.text('HV-04'));
+        await tester.tap(find.text('HV-04'));
+        await tester.pumpAndSettle();
+        expect(find.byType(EquipmentDetailsScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byTooltip('Edit Equipment'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AddEditEquipmentScreen), findsOneWidget);
+        expect(find.text('Operational Status'), findsOneWidget);
+        expect(find.text('Initial Status'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // Back to Details -> Update Status
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Update Status / Log Issue'));
+        await tester.tap(find.text('Update Status / Log Issue'));
+        await tester.pumpAndSettle();
+        expect(find.byType(UpdateStatusScreen), findsOneWidget);
+        expect(find.text('Save Log Entry'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'KPI tap filters Directory without focusing search, while Scan popup Key In ID looks up assets',
+      (WidgetTester tester) async {
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+        final nfcService = NfcService();
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: nfcService,
+            firebaseConfigured: false,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('AUTOFILL'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        // Tap Broken KPI tile -> opens filtered Directory without focusing search
+        await tester.tap(
+          find.descendant(
+            of: find.byType(KpiCounterTile),
+            matching: find.text('BROKEN'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Equipment Directory'), findsOneWidget);
+        expect(find.text('All (5)'), findsOneWidget);
+        expect(find.text('Broken (2)'), findsOneWidget);
+        expect(find.text('SHOWING 2 OF 5 ASSETS'), findsOneWidget);
+
+        final directorySearchFinder = find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              (w.decoration?.hintText?.contains('Scan HID') ?? false),
+        );
+        final searchFieldAfterKpi = tester.widget<TextField>(
+          directorySearchFinder,
+        );
+        expect(searchFieldAfterKpi.focusNode?.hasFocus, isFalse);
+
+        // Clear active filter from summary bar
+        await tester.tap(find.text('Clear'));
+        await tester.pumpAndSettle();
+        expect(find.text('SHOWING 2 OF 5 ASSETS'), findsNothing);
+
+        // Verify top-right Profile icon works from Directory tab too
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ProfileScreen), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.text('Equipment Directory'), findsOneWidget);
+
+        // Open Scan popup from center bottom Scan button -> Key In ID -> direct asset lookup
+        await tester.tap(find.text('Scan'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.text('Key In ID'));
+        await tester.pumpAndSettle();
+
+        final manualIdFinder = find.descendant(
+          of: find.byType(NfcScanSheet),
+          matching: find.byType(TextField),
+        );
+        expect(tester.widget<TextField>(manualIdFinder).focusNode?.hasFocus, isTrue);
+
+        await tester.enterText(manualIdFinder, 'pc-01');
+        await tester.pump();
+        await tester.ensureVisible(find.text('Look Up Asset'));
+        await tester.tap(find.text('Look Up Asset'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(EquipmentDetailsScreen), findsOneWidget);
+        expect(find.text('Digital Storage Oscilloscope'), findsOneWidget);
       },
     );
   });
