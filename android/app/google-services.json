@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "533556977258",
+    "project_id": "assetkeyapp",
+    "storage_bucket": "assetkeyapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:533556977258:android:0ae2ff1361208d681f7413",
+        "android_client_info": {
+          "package_name": "com.assetkey.facility"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNWJKrmYfvQdJ2SGqnMTGCusms_eLNPPw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
