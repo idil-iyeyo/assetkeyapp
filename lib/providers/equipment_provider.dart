@@ -7,13 +7,20 @@ import 'package:assetkeyapp/services/firestore_service.dart';
 
 /// Live facility inventory, KPI counters, alerts, search/filter, and atomic logging state.
 class EquipmentProvider extends ChangeNotifier {
-  EquipmentProvider({required FirestoreService firestoreService})
-    : _firestoreService = firestoreService { // ignore: prefer_initializing_formals
-    _subscribeToEquipment();
+  EquipmentProvider({
+    required FirestoreService firestoreService,
+    bool requireAuth = false,
+  }) : _firestoreService = firestoreService, // ignore: prefer_initializing_formals
+       _requireAuth = requireAuth { // ignore: prefer_initializing_formals
+    if (!_requireAuth) {
+      _subscribeToEquipment();
+    }
   }
 
   final FirestoreService _firestoreService;
+  final bool _requireAuth;
   StreamSubscription<List<Equipment>>? _equipmentSubscription;
+  bool _isSubscribed = false;
 
   List<Equipment> _allEquipment = <Equipment>[];
   List<Equipment> get allEquipment => List.unmodifiable(_allEquipment);
@@ -43,6 +50,7 @@ class EquipmentProvider extends ChangeNotifier {
 
   void _subscribeToEquipment() {
     _equipmentSubscription?.cancel();
+    _isSubscribed = true;
     _isLoading = true;
     _equipmentSubscription = _firestoreService.watchAllEquipment().listen(
       (items) {
@@ -59,7 +67,30 @@ class EquipmentProvider extends ChangeNotifier {
     );
   }
 
+  /// Connects or tears down the live Firestore listener based on auth state.
+  void syncAuthState({required bool isAuthenticated}) {
+    if (!_requireAuth) {
+      if (!_isSubscribed) {
+        _subscribeToEquipment();
+      }
+      return;
+    }
+    if (isAuthenticated && !_isSubscribed) {
+      _subscribeToEquipment();
+      notifyListeners();
+    } else if (!isAuthenticated && _isSubscribed) {
+      _equipmentSubscription?.cancel();
+      _equipmentSubscription = null;
+      _isSubscribed = false;
+      _allEquipment = <Equipment>[];
+      _isLoading = false;
+      _errorMessage = null;
+      notifyListeners();
+    }
+  }
+
   void refreshSubscription() {
+    if (_requireAuth && !_isSubscribed) return;
     _subscribeToEquipment();
     notifyListeners();
   }

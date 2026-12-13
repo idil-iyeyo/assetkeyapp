@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/models/equipment.dart';
+import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/providers/equipment_provider.dart';
 import 'package:assetkeyapp/screens/add_edit_equipment_screen.dart';
 import 'package:assetkeyapp/screens/equipment_details_screen.dart';
@@ -49,9 +51,22 @@ class _NfcScanSheetState extends State<NfcScanSheet>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1600),
-    )..repeat();
+    );
     _nfcService = context.read<NfcService>();
-    _startNfcListener();
+    if (kIsWeb) {
+      _mode = _ScanSheetMode.keyInId;
+      _hardwareState = NfcHardwareState.unsupported;
+      _hasError = true;
+      _statusLine = 'WEB BROWSER // USE KEY IN ID OR ?ASSET= LINK';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _manualIdFocusNode.requestFocus();
+        }
+      });
+    } else {
+      _pulseController.repeat();
+      _startNfcListener();
+    }
   }
 
   @override
@@ -185,8 +200,13 @@ class _NfcScanSheetState extends State<NfcScanSheet>
 
   @override
   Widget build(BuildContext context) {
+    final isFirebaseConfigured = context.select<AuthProvider, bool>(
+      (p) => p.firebaseConfigured,
+    );
     final showDiagnosticEmulator =
-        _hardwareState != null && _hardwareState != NfcHardwareState.enabled;
+        !isFirebaseConfigured &&
+        _hardwareState != null &&
+        _hardwareState != NfcHardwareState.enabled;
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
 
     return SafeArea(

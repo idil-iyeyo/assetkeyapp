@@ -1,4 +1,4 @@
-package com.example.assetkeyapp
+package com.assetkey.facility
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -1,10 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/providers/auth_provider.dart';
-import 'package:assetkeyapp/providers/equipment_provider.dart';
 import 'package:assetkeyapp/screens/login_screen.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
+import 'package:assetkeyapp/utils/apk_download.dart';
 
 /// Screen 10: Technician Profile, Data Sync Mode, and SDG 9 Infrastructure Alignment.
 class ProfileScreen extends StatelessWidget {
@@ -63,9 +64,12 @@ class ProfileScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Technician Profile'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -156,25 +160,16 @@ class ProfileScreen extends StatelessWidget {
                       child: Text(
                         auth.isLocalFallbackMode
                             ? 'DATA MODE: LOCAL SEEDED FALLBACK'
-                            : 'DATA MODE: CLOUD FIRESTORE (OFFLINE CACHE ON)',
+                            : 'DATA MODE: CLOUD FIRESTORE (LIVE SYNC ACTIVE)',
                         style: AppTypography.mono(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.secondaryText,
+                          color: auth.isLocalFallbackMode
+                              ? AppColors.secondaryText
+                              : AppColors.workingText,
                         ),
                       ),
                     ),
-                    if (auth.firebaseConfigured)
-                      Switch(
-                        value: !auth.isLocalFallbackMode,
-                        activeTrackColor: AppColors.calibrationOrange,
-                        onChanged: (useCloud) {
-                          auth.toggleDataMode(!useCloud);
-                          context
-                              .read<EquipmentProvider>()
-                              .refreshSubscription();
-                        },
-                      ),
                   ],
                 ),
               ],
@@ -243,6 +238,17 @@ class ProfileScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
+          if (kIsWeb) ...[
+            OutlinedButton.icon(
+              onPressed: downloadAndroidApk,
+              icon: const Icon(
+                Icons.android_outlined,
+                color: AppColors.calibrationOrangeFill,
+              ),
+              label: const Text('Download Android NFC App (.apk)'),
+            ),
+            const SizedBox(height: 12),
+          ],
           OutlinedButton.icon(
             onPressed: auth.isLoading ? null : () => _handleSignOut(context),
             style: OutlinedButton.styleFrom(
@@ -256,6 +262,8 @@ class ProfileScreen extends StatelessWidget {
             label: const Text('Sign Out'),
           ),
         ],
+          ),
+        ),
       ),
     );
   }

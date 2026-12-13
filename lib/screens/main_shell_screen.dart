@@ -3,19 +3,53 @@ import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/providers/equipment_provider.dart';
 import 'package:assetkeyapp/screens/dashboard_screen.dart';
+import 'package:assetkeyapp/screens/equipment_details_screen.dart';
 import 'package:assetkeyapp/screens/equipment_directory_screen.dart';
+import 'package:assetkeyapp/services/deep_link_service.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/widgets/nfc_scan_sheet.dart';
 
-/// Persistent 2-tab shell (`Dashboard`, `Directory`) with a center raised
-/// Calibration Orange `Scan` action button.
-class MainShellScreen extends StatelessWidget {
+/// Persistent 2-tab shell (`Dashboard`, `Directory`) with a Calibration Orange
+/// `Scan` action button, adapting from a mobile bottom bar to a desktop side rail.
+class MainShellScreen extends StatefulWidget {
   const MainShellScreen({super.key});
 
+  @override
+  State<MainShellScreen> createState() => _MainShellScreenState();
+}
+
+class _MainShellScreenState extends State<MainShellScreen> {
   static const List<Widget> _tabs = <Widget>[
     DashboardScreen(),
     EquipmentDirectoryScreen(),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final pendingAssetId =
+          context.read<DeepLinkService>().consumePendingAssetId();
+      if (pendingAssetId != null && pendingAssetId.isNotEmpty) {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => EquipmentDetailsScreen(assetId: pendingAssetId),
+          ),
+        );
+      }
+    });
+  }
+
+  void _selectTab(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    context.read<EquipmentProvider>().setActiveTab(index);
+  }
+
+  void _openScanSheet() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    NfcScanSheet.show(context);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,21 +57,163 @@ class MainShellScreen extends StatelessWidget {
         .select<EquipmentProvider, int>((p) => p.activeTabIndex)
         .clamp(0, 1);
 
-    return Scaffold(
-      body: IndexedStack(
-        index: activeIndex,
-        children: _tabs,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 720;
+
+        if (isWide) {
+          return Scaffold(
+            body: Row(
+              children: [
+                _IndustrialNavigationRail(
+                  activeIndex: activeIndex,
+                  onSelectTab: _selectTab,
+                  onTapScan: _openScanSheet,
+                ),
+                Expanded(
+                  child: IndexedStack(
+                    index: activeIndex,
+                    children: _tabs,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Scaffold(
+          body: IndexedStack(
+            index: activeIndex,
+            children: _tabs,
+          ),
+          bottomNavigationBar: _IndustrialBottomNavBar(
+            activeIndex: activeIndex,
+            onSelectTab: _selectTab,
+            onTapScan: _openScanSheet,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _IndustrialNavigationRail extends StatelessWidget {
+  const _IndustrialNavigationRail({
+    required this.activeIndex,
+    required this.onSelectTab,
+    required this.onTapScan,
+  });
+
+  final int activeIndex;
+  final ValueChanged<int> onSelectTab;
+  final VoidCallback onTapScan;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 96,
+      decoration: const BoxDecoration(
+        color: AppColors.cardSurface,
+        border: Border(
+          right: BorderSide(
+            color: AppColors.hairlineBorder,
+            width: AppDimensions.borderWidth,
+          ),
+        ),
       ),
-      bottomNavigationBar: _IndustrialBottomNavBar(
-        activeIndex: activeIndex,
-        onSelectTab: (index) {
-          FocusManager.instance.primaryFocus?.unfocus();
-          context.read<EquipmentProvider>().setActiveTab(index);
-        },
-        onTapScan: () {
-          FocusManager.instance.primaryFocus?.unfocus();
-          NfcScanSheet.show(context);
-        },
+      child: SafeArea(
+        right: false,
+        child: Column(
+          children: [
+            const SizedBox(height: 16),
+            Semantics(
+              button: true,
+              label: 'Scan NFC Tag',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTapScan,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Material(
+                      color: AppColors.calibrationOrangeFill,
+                      borderRadius: AppDimensions.borderRadius,
+                      child: InkWell(
+                        onTap: onTapScan,
+                        borderRadius: AppDimensions.borderRadius,
+                        child: Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            borderRadius: AppDimensions.borderRadius,
+                            border: Border.all(
+                              color: AppColors.primarySlate,
+                              width: AppDimensions.borderWidth,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.nfc_sharp,
+                            size: 26,
+                            color: AppColors.cardSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Scan',
+                      style: AppTypography.label(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primarySlate,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
+            Expanded(
+              child: NavigationRail(
+                backgroundColor: AppColors.cardSurface,
+                selectedIndex: activeIndex,
+                onDestinationSelected: onSelectTab,
+                labelType: NavigationRailLabelType.all,
+                indicatorColor: AppColors.appBackground,
+                selectedIconTheme: const IconThemeData(
+                  color: AppColors.primarySlate,
+                ),
+                unselectedIconTheme: const IconThemeData(
+                  color: AppColors.secondaryText,
+                ),
+                selectedLabelTextStyle: AppTypography.label(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primarySlate,
+                ),
+                unselectedLabelTextStyle: AppTypography.label(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.secondaryText,
+                ),
+                destinations: const [
+                  NavigationRailDestination(
+                    icon: Icon(Icons.dashboard_outlined),
+                    selectedIcon: Icon(Icons.dashboard),
+                    label: Text('Dashboard'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.precision_manufacturing_outlined),
+                    selectedIcon: Icon(Icons.precision_manufacturing),
+                    label: Text('Directory'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

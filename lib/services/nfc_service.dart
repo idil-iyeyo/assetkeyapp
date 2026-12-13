@@ -5,6 +5,7 @@ import 'package:nfc_manager/ndef_record.dart';
 import 'package:nfc_manager/nfc_manager.dart';
 import 'package:nfc_manager_ndef/nfc_manager_ndef.dart';
 import 'package:assetkeyapp/models/equipment.dart';
+import 'package:assetkeyapp/services/deep_link_service.dart';
 
 /// Device NFC hardware availability state.
 enum NfcHardwareState {
@@ -16,6 +17,46 @@ enum NfcHardwareState {
 /// Contactless NDEF NFC reader/writer service for NTAG213 equipment tags.
 class NfcService {
   static const String _defaultLangCode = 'en';
+
+  /// NFC Forum URI RTD-URI prefix table (code byte -> prefix string).
+  static const List<String> _uriPrefixes = <String>[
+    '',
+    'http://www.',
+    'https://www.',
+    'http://',
+    'https://',
+    'tel:',
+    'mailto:',
+    'ftp://anonymous:anonymous@',
+    'ftp://ftp.',
+    'ftps://',
+    'sftp://',
+    'smb://',
+    'nfs://',
+    'ftp://',
+    'dav://',
+    'news:',
+    'telnet://',
+    'imap:',
+    'rtsp://',
+    'urn:',
+    'pop:',
+    'sip:',
+    'sips:',
+    'tftp:',
+    'btspp://',
+    'btl2cap://',
+    'btgoep://',
+    'tcpobex://',
+    'irdaobex://',
+    'file://',
+    'urn:epc:id:',
+    'urn:epc:tag:',
+    'urn:epc:pat:',
+    'urn:epc:raw:',
+    'urn:epc:',
+    'urn:nfc:',
+  ];
 
   /// Checks whether device NFC is supported and enabled without throwing on
   /// simulators, desktop, or unsupported hardware.
@@ -59,6 +100,45 @@ class NfcService {
     );
   }
 
+  /// Encodes a web deep-link URL (`?asset=<ID>`) into an NDEF RTD-URI record
+  /// readable by both Android AssetKey and iPhone native background NFC.
+  NdefRecord encodeNdefUriRecord({
+    required String baseUrl,
+    required String assetId,
+  }) {
+    final normalizedId = Equipment.normalizeAssetId(assetId);
+    final base = Uri.parse(baseUrl);
+    final targetUri = base.replace(
+      queryParameters: <String, String>{
+        ...base.queryParameters,
+        'asset': normalizedId,
+      },
+    ).toString();
+
+    var prefixCode = 0;
+    var remainder = targetUri;
+    for (var i = 1; i < _uriPrefixes.length; i++) {
+      final prefix = _uriPrefixes[i];
+      if (targetUri.startsWith(prefix)) {
+        prefixCode = i;
+        remainder = targetUri.substring(prefix.length);
+        break;
+      }
+    }
+
+    final payload = Uint8List.fromList(<int>[
+      prefixCode,
+      ...utf8.encode(remainder),
+    ]);
+
+    return NdefRecord(
+      typeNameFormat: TypeNameFormat.wellKnown,
+      type: Uint8List.fromList(<int>[0x55]), // 'U' (RTD-URI)
+      identifier: Uint8List(0),
+      payload: payload,
+    );
+  }
+
   /// Extracts and normalizes the first valid `assetId` string from an [NdefMessage].
   String? decodeAssetIdFromMessage(NdefMessage message) {
     for (final record in message.records) {
@@ -88,6 +168,24 @@ class NfcService {
         return String.fromCharCodes(textBytes);
       }
       return utf8.decode(textBytes, allowMalformed: true);
+    }
+
+    // Standard NFC Forum Well-Known RTD-URI ('U' = 0x55)
+    if (record.typeNameFormat == TypeNameFormat.wellKnown &&
+        record.type.length == 1 &&
+        record.type.first == 0x55) {
+      final prefixCode = payload.first;
+      final prefix = prefixCode < _uriPrefixes.length
+          ? _uriPrefixes[prefixCode]
+          : '';
+      final rest = utf8.decode(payload.sublist(1), allowMalformed: true);
+      final fullUri = '$prefix$rest';
+      final parsed = Uri.tryParse(fullUri);
+      if (parsed != null) {
+        final fromUri = DeepLinkService.extractAssetIdFromUri(parsed);
+        if (fromUri != null) return fromUri;
+      }
+      return fullUri.trim().isEmpty ? null : fullUri;
     }
 
     // Fallback for plain MIME text/plain records or external text payloads

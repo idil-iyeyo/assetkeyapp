@@ -17,6 +17,7 @@ import 'package:assetkeyapp/screens/update_status_screen.dart';
 import 'package:assetkeyapp/widgets/kpi_counter_tile.dart';
 import 'package:assetkeyapp/widgets/nfc_scan_sheet.dart';
 import 'package:assetkeyapp/services/auth_service.dart';
+import 'package:assetkeyapp/services/deep_link_service.dart';
 import 'package:assetkeyapp/services/firestore_service.dart';
 import 'package:assetkeyapp/services/nfc_service.dart';
 
@@ -74,6 +75,35 @@ void main() {
 
       final decoded = nfcService.decodeAssetIdFromMessage(message);
       expect(decoded, 'PC-01');
+    });
+
+    test('NfcService and DeepLinkService extract Asset IDs from RTD-URI and URLs', () {
+      final nfcService = NfcService();
+      final uriRecord = nfcService.encodeNdefUriRecord(
+        baseUrl: 'https://assetkey.web.app',
+        assetId: ' hv-04 ',
+      );
+      final message = NdefMessage(records: <NdefRecord>[uriRecord]);
+      expect(nfcService.decodeAssetIdFromMessage(message), 'HV-04');
+
+      expect(
+        DeepLinkService.extractAssetIdFromUri(
+          Uri.parse('https://assetkey.web.app/?asset=pc-01'),
+        ),
+        'PC-01',
+      );
+      expect(
+        DeepLinkService.extractAssetIdFromUri(
+          Uri.parse('https://assetkey.web.app/#/?asset=hv-04'),
+        ),
+        'HV-04',
+      );
+      expect(
+        DeepLinkService.extractAssetIdFromUri(
+          Uri.parse('https://assetkey.web.app/asset/sc-03'),
+        ),
+        'SC-03',
+      );
     });
   });
 
@@ -490,6 +520,61 @@ void main() {
 
         expect(find.byType(EquipmentDetailsScreen), findsOneWidget);
         expect(find.text('Digital Storage Oscilloscope'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Desktop 1280x800 uses NavigationRail and routes deep-link ?asset=PC-01 after login',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+        final nfcService = NfcService();
+        final deepLinkService = DeepLinkService(
+          initialUri: Uri.parse('https://assetkey.web.app/?asset=pc-01'),
+        );
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: nfcService,
+            firebaseConfigured: false,
+            deepLinkService: deepLinkService,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+        expect(find.byType(LoginScreen), findsOneWidget);
+
+        await tester.tap(find.text('AUTOFILL'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        // Deep-link should automatically open PC-01 details after login
+        expect(find.byType(EquipmentDetailsScreen), findsOneWidget);
+        expect(find.text('Digital Storage Oscilloscope'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Navigate back to MainShellScreen and verify desktop NavigationRail
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(NavigationRail), findsOneWidget);
+        expect(find.text('AssetKey Dashboard'), findsOneWidget);
+
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
+        expect(find.text('Equipment Directory'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

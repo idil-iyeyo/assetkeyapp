@@ -36,9 +36,19 @@ class DashboardScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-        children: [
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final useTwoColumns = constraints.maxWidth >= 760;
+              const spacing = 10.0;
+              final contentWidth = constraints.maxWidth - 32;
+              final cardWidth = (contentWidth - spacing) / 2;
+
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                children: [
           Row(
             children: [
               Expanded(
@@ -154,6 +164,29 @@ class DashboardScreen extends StatelessWidget {
                 ),
               ),
             )
+          else if (useTwoColumns)
+            Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: alerts.map((equipment) {
+                return SizedBox(
+                  width: cardWidth,
+                  child: EquipmentCard(
+                    equipment: equipment,
+                    highlightBorder: true,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => EquipmentDetailsScreen(
+                            assetId: equipment.assetId,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              }).toList(),
+            )
           else
             ...alerts.map(
               (equipment) => Padding(
@@ -164,8 +197,9 @@ class DashboardScreen extends StatelessWidget {
                   onTap: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) =>
-                            EquipmentDetailsScreen(assetId: equipment.assetId),
+                        builder: (_) => EquipmentDetailsScreen(
+                          assetId: equipment.assetId,
+                        ),
                       ),
                     );
                   },
@@ -173,6 +207,10 @@ class DashboardScreen extends StatelessWidget {
               ),
             ),
         ],
+              );
+            },
+          ),
+        ),
       ),
     );
   }

@@ -135,9 +135,12 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                 ),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1080),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                 TextField(
                   controller: _searchController,
                   focusNode: _searchFocusNode,
@@ -223,6 +226,8 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                   ),
                 ),
               ],
+            ),
+              ),
             ),
           ),
           if (hasActiveFilter)
@@ -317,26 +322,75 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                       ),
                     ),
                   )
-                : ListView.separated(
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
-                    itemCount: items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      return EquipmentCard(
-                        equipment: item,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  EquipmentDetailsScreen(assetId: item.assetId),
-                            ),
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1080),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          if (constraints.maxWidth >= 760) {
+                            const spacing = 10.0;
+                            final cardWidth =
+                                (constraints.maxWidth - 32 - spacing) / 2;
+                            return SingleChildScrollView(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                14,
+                                16,
+                                88,
+                              ),
+                              child: Wrap(
+                                spacing: spacing,
+                                runSpacing: spacing,
+                                children: items.map((item) {
+                                  return SizedBox(
+                                    width: cardWidth,
+                                    child: EquipmentCard(
+                                      equipment: item,
+                                      onTap: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                EquipmentDetailsScreen(
+                                                  assetId: item.assetId,
+                                                ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            );
+                          }
+
+                          return ListView.separated(
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
+                            itemCount: items.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final item = items[index];
+                              return EquipmentCard(
+                                equipment: item,
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => EquipmentDetailsScreen(
+                                        assetId: item.assetId,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              );
+                            },
                           );
                         },
-                      );
-                    },
+                      ),
+                    ),
                   ),
           ),
         ],

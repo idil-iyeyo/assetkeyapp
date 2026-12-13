@@ -45,14 +45,38 @@ class EquipmentDetailsScreen extends StatelessWidget {
           return Scaffold(
             appBar: AppBar(title: Text(assetId)),
             body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'EQUIPMENT "$assetId" NOT FOUND',
-                  style: AppTypography.mono(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.brokenText,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'EQUIPMENT "$assetId" NOT FOUND',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.mono(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.brokenText,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute<void>(
+                              builder: (_) => AddEditEquipmentScreen(
+                                prefilledAssetId: assetId,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.add_box_outlined),
+                        label: Text('Register Asset $assetId'),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -86,9 +110,12 @@ class EquipmentDetailsScreen extends StatelessWidget {
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
               _EquipmentHeaderCard(
                 equipment: equipment,
                 timestampText: _timestampFormat.format(
@@ -186,6 +213,8 @@ class EquipmentDetailsScreen extends StatelessWidget {
                 },
               ),
             ],
+              ),
+            ),
           ),
         );
       },

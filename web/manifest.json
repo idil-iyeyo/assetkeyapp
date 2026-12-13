@@ -1,12 +1,12 @@
 {
-    "name": "assetkeyapp",
-    "short_name": "assetkeyapp",
+    "name": "AssetKey — Facility Equipment Tracker",
+    "short_name": "AssetKey",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#F4F5F7",
+    "theme_color": "#16212E",
+    "description": "Facility equipment inspection and maintenance logbook aligned with UN SDG 9.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

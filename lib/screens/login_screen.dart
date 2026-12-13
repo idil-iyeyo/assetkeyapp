@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +6,7 @@ import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/screens/main_shell_screen.dart';
 import 'package:assetkeyapp/screens/register_screen.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
+import 'package:assetkeyapp/utils/apk_download.dart';
 
 /// Screen 02: Technician Sign-In Form with strict validation and error banner.
 class LoginScreen extends StatefulWidget {
@@ -341,6 +343,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           },
                     child: const Text('Register Technician Account'),
                   ),
+                  if (kIsWeb) ...[
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: downloadAndroidApk,
+                      icon: const Icon(
+                        Icons.android_outlined,
+                        color: AppColors.calibrationOrangeFill,
+                      ),
+                      label: const Text('Download Android NFC App (.apk)'),
+                    ),
+                  ],
                 ],
               ),
             ),

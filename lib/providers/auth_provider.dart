@@ -3,18 +3,24 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:assetkeyapp/models/app_user.dart';
 import 'package:assetkeyapp/services/auth_service.dart';
+import 'package:assetkeyapp/services/firestore_service.dart';
 
 /// Authentication state container bridging [AuthService] to the UI layer.
 class AuthProvider extends ChangeNotifier {
   AuthProvider({
     required AuthService authService,
     required bool firebaseConfigured,
+    FirestoreService? firestoreService,
   }) : _authService = authService, // ignore: prefer_initializing_formals
-       _firebaseConfigured = firebaseConfigured { // ignore: prefer_initializing_formals
+       _firebaseConfigured = firebaseConfigured, // ignore: prefer_initializing_formals
+       _firestoreService = firestoreService { // ignore: prefer_initializing_formals
     _authSubscription = _authService.authStateChanges().listen(
       (user) {
         _currentUser = user;
         _isInitializing = false;
+        if (user != null) {
+          _triggerPostAuthSeed();
+        }
         notifyListeners();
       },
       onError: (Object error) {
@@ -27,7 +33,17 @@ class AuthProvider extends ChangeNotifier {
 
   final AuthService _authService;
   final bool _firebaseConfigured;
+  final FirestoreService? _firestoreService;
   StreamSubscription<AppUser?>? _authSubscription;
+  bool _hasSeededCloud = false;
+
+  void _triggerPostAuthSeed() {
+    if (_hasSeededCloud || !_firebaseConfigured || isLocalFallbackMode) return;
+    final service = _firestoreService;
+    if (service == null) return;
+    _hasSeededCloud = true;
+    unawaited(service.seedLabDataIfEmpty().catchError((_) {}));
+  }
 
   AppUser? _currentUser;
   AppUser? get currentUser => _currentUser;
@@ -74,6 +90,7 @@ class AuthProvider extends ChangeNotifier {
         email: email,
         password: password,
       );
+      _triggerPostAuthSeed();
       return true;
     } on AuthException catch (e) {
       _errorMessage = e.message;
@@ -104,6 +121,7 @@ class AuthProvider extends ChangeNotifier {
         email: email,
         password: password,
       );
+      _triggerPostAuthSeed();
       return true;
     } on AuthException catch (e) {
       _errorMessage = e.message;
