@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/providers/equipment_provider.dart';
+import 'package:assetkeyapp/screens/add_edit_equipment_screen.dart';
 import 'package:assetkeyapp/screens/dashboard_screen.dart';
 import 'package:assetkeyapp/screens/equipment_details_screen.dart';
 import 'package:assetkeyapp/screens/equipment_directory_screen.dart';
 import 'package:assetkeyapp/services/deep_link_service.dart';
+import 'package:assetkeyapp/services/nfc_service.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/widgets/nfc_scan_sheet.dart';
 
@@ -24,21 +29,76 @@ class _MainShellScreenState extends State<MainShellScreen> {
     EquipmentDirectoryScreen(),
   ];
 
+  StreamSubscription<String>? _ambientNfcSubscription;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    final nfcService = context.read<NfcService>();
+    _ambientNfcSubscription = nfcService.onAmbientAssetIdRead.listen(
+      _handleExternalAssetId,
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final pendingAssetId =
-          context.read<DeepLinkService>().consumePendingAssetId();
+      final deepLinkService = context.read<DeepLinkService>();
+      final pendingAssetId = deepLinkService.consumePendingAssetId();
       if (pendingAssetId != null && pendingAssetId.isNotEmpty) {
         Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => EquipmentDetailsScreen(assetId: pendingAssetId),
           ),
         );
+        return;
       }
+
+      final launchNfcAssetId = await nfcService.consumeInitialAssetId();
+      if (!mounted || launchNfcAssetId == null || launchNfcAssetId.isEmpty) {
+        return;
+      }
+      _handleExternalAssetId(launchNfcAssetId);
     });
+  }
+
+  @override
+  void dispose() {
+    _ambientNfcSubscription?.cancel();
+    super.dispose();
+  }
+
+  void _handleExternalAssetId(String rawAssetId) {
+    if (!mounted) return;
+    final normalizedId = Equipment.normalizeAssetId(rawAssetId);
+    if (normalizedId.isEmpty) return;
+
+    final match = context.read<EquipmentProvider>().findByAssetId(normalizedId);
+    final navigator = Navigator.of(context);
+    if (match != null) {
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => EquipmentDetailsScreen(assetId: match.assetId),
+        ),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('NFC tag "$normalizedId" not found in registry.'),
+        action: SnackBarAction(
+          label: 'Register',
+          onPressed: () {
+            navigator.push(
+              MaterialPageRoute<void>(
+                builder: (_) => AddEditEquipmentScreen(
+                  prefilledAssetId: normalizedId,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   void _selectTab(int index) {
@@ -137,17 +197,17 @@ class _IndustrialNavigationRail extends StatelessWidget {
                   children: [
                     Material(
                       color: AppColors.calibrationOrangeFill,
-                      borderRadius: AppDimensions.borderRadius,
+                      borderRadius: BorderRadius.circular(12),
                       child: InkWell(
                         onTap: onTapScan,
-                        borderRadius: AppDimensions.borderRadius,
+                        borderRadius: BorderRadius.circular(12),
                         child: Container(
                           width: 52,
                           height: 52,
                           decoration: BoxDecoration(
-                            borderRadius: AppDimensions.borderRadius,
+                            borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                              color: AppColors.primarySlate,
+                              color: AppColors.hairlineBorder,
                               width: AppDimensions.borderWidth,
                             ),
                           ),
@@ -181,7 +241,7 @@ class _IndustrialNavigationRail extends StatelessWidget {
                 selectedIndex: activeIndex,
                 onDestinationSelected: onSelectTab,
                 labelType: NavigationRailLabelType.all,
-                indicatorColor: AppColors.appBackground,
+                indicatorColor: AppColors.subtleSurface,
                 selectedIconTheme: const IconThemeData(
                   color: AppColors.primarySlate,
                 ),
@@ -231,7 +291,7 @@ class _IndustrialBottomNavBar extends StatelessWidget {
   final VoidCallback onTapScan;
 
   static const double _protrusion = 14.0;
-  static const double _barHeight = 64.0;
+  static const double _barHeight = 68.0;
 
   @override
   Widget build(BuildContext context) {
@@ -299,26 +359,30 @@ class _IndustrialBottomNavBar extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Material(
-                      color: AppColors.calibrationOrangeFill,
-                      borderRadius: AppDimensions.borderRadius,
-                      child: InkWell(
-                        onTap: onTapScan,
-                        borderRadius: AppDimensions.borderRadius,
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            borderRadius: AppDimensions.borderRadius,
-                            border: Border.all(
-                              color: AppColors.primarySlate,
-                              width: AppDimensions.borderWidth,
+                    Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: AppColors.cardSurface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.hairlineBorder,
+                          width: AppDimensions.borderWidth,
+                        ),
+                      ),
+                      child: Material(
+                        color: AppColors.calibrationOrangeFill,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          onTap: onTapScan,
+                          borderRadius: BorderRadius.circular(12),
+                          child: const SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Icon(
+                              Icons.nfc_sharp,
+                              size: 24,
+                              color: AppColors.cardSurface,
                             ),
-                          ),
-                          child: const Icon(
-                            Icons.nfc_sharp,
-                            size: 24,
-                            color: AppColors.cardSurface,
                           ),
                         ),
                       ),

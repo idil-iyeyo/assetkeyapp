@@ -18,12 +18,45 @@ class NfcScanSheet extends StatefulWidget {
   const NfcScanSheet({super.key});
 
   static Future<void> show(BuildContext context) {
-    return showModalBottomSheet<void>(
+    return showGeneralDialog<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: AppColors.cardSurface,
-      builder: (_) => const NfcScanSheet(),
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss',
+      barrierColor: Colors.black.withValues(alpha: 0.28),
+      transitionDuration: const Duration(milliseconds: 160),
+      pageBuilder: (context, animation, secondaryAnimation) {
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: Material(
+            color: AppColors.cardSurface,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(16),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxWidth: 560),
+              decoration: const BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: AppColors.hairlineBorder,
+                    width: AppDimensions.borderWidth,
+                  ),
+                ),
+              ),
+              child: const NfcScanSheet(),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(opacity: curved, child: child);
+      },
     );
   }
 
@@ -32,8 +65,7 @@ class NfcScanSheet extends StatefulWidget {
 }
 
 class _NfcScanSheetState extends State<NfcScanSheet>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulseController;
+    with WidgetsBindingObserver {
   late final NfcService _nfcService;
   final TextEditingController _manualIdController = TextEditingController();
   final FocusNode _manualIdFocusNode = FocusNode();
@@ -44,14 +76,12 @@ class _NfcScanSheetState extends State<NfcScanSheet>
   String? _unregisteredAssetId;
   String? _manualValidationError;
   bool _hasError = false;
+  bool _isNavigating = false;
 
   @override
   void initState() {
     super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1600),
-    );
+    WidgetsBinding.instance.addObserver(this);
     _nfcService = context.read<NfcService>();
     if (kIsWeb) {
       _mode = _ScanSheetMode.keyInId;
@@ -64,14 +94,23 @@ class _NfcScanSheetState extends State<NfcScanSheet>
         }
       });
     } else {
-      _pulseController.repeat();
+      _startNfcListener();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !kIsWeb &&
+        _mode == _ScanSheetMode.scanNfc &&
+        !_isNavigating) {
       _startNfcListener();
     }
   }
 
   @override
   void dispose() {
-    _pulseController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     _manualIdController.dispose();
     _manualIdFocusNode.dispose();
     _nfcService.stopSession();
@@ -87,7 +126,8 @@ class _NfcScanSheetState extends State<NfcScanSheet>
       _hasError = availability != NfcHardwareState.enabled;
       _unregisteredAssetId = null;
       _statusLine = switch (availability) {
-        NfcHardwareState.enabled => 'LISTENING // NTAG213 NDEF READER READY',
+        NfcHardwareState.enabled =>
+          'LISTENING // HOLD TAG NEAR BACK CENTER ANTENNA',
         NfcHardwareState.disabled =>
           'NFC_DISABLED // ENABLE NFC RADIO IN SETTINGS',
         NfcHardwareState.unsupported =>
@@ -95,7 +135,10 @@ class _NfcScanSheetState extends State<NfcScanSheet>
       };
     });
 
-    if (availability != NfcHardwareState.enabled) return;
+    if (availability != NfcHardwareState.enabled) {
+      await _nfcService.stopSession();
+      return;
+    }
 
     await _nfcService.startReadSession(
       onStatusUpdate: (status) {
@@ -120,11 +163,14 @@ class _NfcScanSheetState extends State<NfcScanSheet>
   }
 
   Future<void> _handleResolvedAssetId(String rawAssetId) async {
+    if (_isNavigating || !mounted) return;
     final provider = context.read<EquipmentProvider>();
     final match = provider.findByAssetId(rawAssetId);
     final normalizedId = Equipment.normalizeAssetId(rawAssetId);
 
     if (match != null) {
+      _isNavigating = true;
+      _nfcService.stopSession();
       final navigator = Navigator.of(context);
       navigator.pop();
       await navigator.push(
@@ -156,7 +202,7 @@ class _NfcScanSheetState extends State<NfcScanSheet>
     });
 
     if (nextMode == _ScanSheetMode.keyInId) {
-      _pulseController.stop();
+      _nfcService.stopSession();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _manualIdFocusNode.requestFocus();
@@ -164,7 +210,6 @@ class _NfcScanSheetState extends State<NfcScanSheet>
       });
     } else {
       _manualIdFocusNode.unfocus();
-      _pulseController.repeat();
       _startNfcListener();
     }
   }
@@ -241,15 +286,15 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.calibrationOrangeFill,
-                      borderRadius: BorderRadius.circular(4),
+                      color: AppColors.accentSoftFill,
+                      borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
                       'NFC NDEF',
                       style: AppTypography.mono(
                         fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.cardSurface,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.calibrationOrangeFill,
                       ),
                     ),
                   ),
@@ -265,7 +310,7 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     tooltip: 'Close',
-                    icon: const Icon(Icons.close, color: AppColors.primarySlate),
+                    icon: const Icon(Icons.close, color: AppColors.primaryText),
                   ),
                 ],
               ),
@@ -274,54 +319,41 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                 selectedMode: _mode,
                 onSelect: _switchMode,
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
               if (_mode == _ScanSheetMode.scanNfc) ...[
                 Center(
-                  child: SizedBox(
-                    width: 152,
-                    height: 152,
-                    child: AnimatedBuilder(
-                      animation: _pulseController,
-                      builder: (context, child) {
-                        return CustomPaint(
-                          painter: _ConcentricPulsePainter(
-                            progress: _pulseController.value,
-                            ringColor: _hasError
+                  child: Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      color: _hasError
+                          ? AppColors.brokenFill
+                          : AppColors.accentSoftFill,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: (_hasError
                                 ? AppColors.brokenText
-                                : AppColors.calibrationOrange,
-                          ),
-                          child: child,
-                        );
-                      },
-                      child: Center(
-                        child: Container(
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: AppColors.cardSurface,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: AppColors.primarySlate,
-                              width: 2,
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.nfc_sharp,
-                            size: 32,
-                            color: AppColors.primarySlate,
-                          ),
-                        ),
+                                : AppColors.calibrationOrange)
+                            .withValues(alpha: 0.25),
+                        width: AppDimensions.borderWidth,
                       ),
+                    ),
+                    child: Icon(
+                      Icons.nfc_sharp,
+                      size: 30,
+                      color: _hasError
+                          ? AppColors.brokenText
+                          : AppColors.calibrationOrangeFill,
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 Text(
-                  'Hold device near equipment NTAG213 tag',
+                  'Hold equipment tag flat against the back center of your phone',
                   textAlign: TextAlign.center,
                   style: AppTypography.heading(
                     fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -333,11 +365,11 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                   decoration: BoxDecoration(
                     color: _hasError
                         ? AppColors.needsServiceFill
-                        : AppColors.appBackground,
+                        : AppColors.subtleSurface,
                     borderRadius: AppDimensions.borderRadius,
                     border: Border.all(
                       color: _hasError
-                          ? AppColors.needsServiceText
+                          ? AppColors.needsServiceText.withValues(alpha: 0.3)
                           : AppColors.hairlineBorder,
                       width: AppDimensions.borderWidth,
                     ),
@@ -347,13 +379,32 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                     textAlign: TextAlign.center,
                     style: AppTypography.mono(
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       color: _hasError
                           ? AppColors.needsServiceText
                           : AppColors.primarySlate,
                     ),
                   ),
                 ),
+                if (_hardwareState == NfcHardwareState.disabled) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _nfcService.openNfcSettings,
+                    icon: const Icon(Icons.settings_outlined),
+                    label: const Text('Open NFC Settings'),
+                  ),
+                ] else if (_hasError &&
+                    _hardwareState == NfcHardwareState.enabled) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.center,
+                    child: TextButton.icon(
+                      onPressed: _startNfcListener,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry NFC Scan'),
+                    ),
+                  ),
+                ],
                 if (_unregisteredAssetId != null) ...[
                   const SizedBox(height: 12),
                   ElevatedButton.icon(
@@ -367,7 +418,7 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.appBackground,
+                      color: AppColors.subtleSurface,
                       borderRadius: AppDimensions.borderRadius,
                       border: Border.all(
                         color: AppColors.hairlineBorder,
@@ -381,7 +432,7 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                           'LAB BENCH EMULATOR // SIMULATE NDEF READ',
                           style: AppTypography.mono(
                             fontSize: 11,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                             color: AppColors.secondaryText,
                           ),
                         ),
@@ -392,10 +443,10 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                           children: ['PC-01', 'HV-04', 'SC-03'].map((id) {
                             return Material(
                               color: AppColors.cardSurface,
-                              borderRadius: AppDimensions.borderRadius,
+                              borderRadius: BorderRadius.circular(8),
                               child: InkWell(
                                 onTap: () => _simulateTagRead(id),
-                                borderRadius: AppDimensions.borderRadius,
+                                borderRadius: BorderRadius.circular(8),
                                 child: Container(
                                   constraints: const BoxConstraints(
                                     minHeight: 44,
@@ -407,9 +458,9 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                                     vertical: 10,
                                   ),
                                   decoration: BoxDecoration(
-                                    borderRadius: AppDimensions.borderRadius,
+                                    borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: AppColors.primarySlate,
+                                      color: AppColors.hairlineBorder,
                                       width: AppDimensions.borderWidth,
                                     ),
                                   ),
@@ -417,7 +468,7 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                                     id,
                                     style: AppTypography.mono(
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w600,
                                       color: AppColors.primarySlate,
                                     ),
                                   ),
@@ -482,7 +533,7 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                       color: AppColors.needsServiceFill,
                       borderRadius: AppDimensions.borderRadius,
                       border: Border.all(
-                        color: AppColors.needsServiceText,
+                        color: AppColors.needsServiceText.withValues(alpha: 0.3),
                         width: AppDimensions.borderWidth,
                       ),
                     ),
@@ -535,7 +586,7 @@ class _SheetModeToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: AppColors.appBackground,
+        color: AppColors.subtleSurface,
         borderRadius: AppDimensions.borderRadius,
         border: Border.all(
           color: AppColors.hairlineBorder,
@@ -583,14 +634,23 @@ class _SegmentButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? AppColors.calibrationOrangeFill : Colors.transparent,
-      borderRadius: BorderRadius.circular(4),
+      color: selected ? AppColors.cardSurface : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(8),
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: selected
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppColors.hairlineBorder,
+                    width: AppDimensions.borderWidth,
+                  ),
+                )
+              : null,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -598,7 +658,7 @@ class _SegmentButton extends StatelessWidget {
                 icon,
                 size: 16,
                 color: selected
-                    ? AppColors.cardSurface
+                    ? AppColors.primarySlate
                     : AppColors.secondaryText,
               ),
               const SizedBox(width: 6),
@@ -609,10 +669,10 @@ class _SegmentButton extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.label(
                     fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected
-                        ? AppColors.cardSurface
-                        : AppColors.primaryText,
+                        ? AppColors.primaryText
+                        : AppColors.secondaryText,
                   ),
                 ),
               ),
@@ -621,39 +681,5 @@ class _SegmentButton extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _ConcentricPulsePainter extends CustomPainter {
-  const _ConcentricPulsePainter({
-    required this.progress,
-    required this.ringColor,
-  });
-
-  final double progress;
-  final Color ringColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final maxRadius = size.width / 2 - 4;
-    const minRadius = 34.0;
-
-    for (var i = 0; i < 3; i++) {
-      final phase = (progress + i / 3) % 1.0;
-      final radius = minRadius + (maxRadius - minRadius) * phase;
-      final opacity = (1.0 - phase).clamp(0.0, 1.0);
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = ringColor.withValues(alpha: opacity * 0.85);
-      canvas.drawCircle(center, radius, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ConcentricPulsePainter oldDelegate) {
-    return oldDelegate.progress != progress ||
-        oldDelegate.ringColor != ringColor;
   }
 }

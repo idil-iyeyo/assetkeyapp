@@ -79,7 +79,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         color: AppColors.brokenFill,
                         borderRadius: AppDimensions.borderRadius,
                         border: Border.all(
-                          color: AppColors.brokenText,
+                          color: AppColors.brokenText.withValues(alpha: 0.3),
                           width: AppDimensions.borderWidth,
                         ),
                       ),

@@ -2,50 +2,56 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Strict "Industrial Slate & Calibration Orange" color tokens for AssetKey.
+/// Soft, desaturated 60-30-10 color palette on a pure white canvas (WCAG AA compliant).
 abstract final class AppColors {
-  /// Primary Brand: Headers, Primary CTAs, Active Borders (Deep Instrument Slate)
-  static const Color primarySlate = Color(0xFF16212E);
+  /// Primary Brand: Soft Deep Slate-Teal (9.5:1 on white)
+  static const Color primarySlate = Color(0xFF2F4858);
 
-  /// Secondary Accent: NFC Scan Triggers, Focus Rings, Active Chips (Calibration Signal Orange)
-  static const Color calibrationOrange = Color(0xFFE06D1B);
+  /// Secondary Accent: Soft Muted Terracotta for focus rings, icons, and subtle accents
+  static const Color calibrationOrange = Color(0xFFC2724F);
 
-  /// Accessible WCAG-AA orange fill (4.58:1 contrast with white text) for filled buttons, chips, and badges
-  static const Color calibrationOrangeFill = Color(0xFFC45508);
+  /// Accessible WCAG-AA soft clay/terracotta fill (4.74:1 contrast with white text)
+  static const Color calibrationOrangeFill = Color(0xFFB05C38);
 
-  /// App Background: Low-glare field canvas (Anodized Cool Gray)
-  static const Color appBackground = Color(0xFFF4F5F7);
+  /// Whisper-soft warm tint for subtle NFC emblems and accent badges
+  static const Color accentSoftFill = Color(0xFFFAF1EC);
 
-  /// Card / Input Surface: Crisp Lab White
+  /// App Background: Pure White
+  static const Color appBackground = Color(0xFFFFFFFF);
+
+  /// Card Surface: Crisp White
   static const Color cardSurface = Color(0xFFFFFFFF);
 
-  /// Primary Text: Carbon Ink
-  static const Color primaryText = Color(0xFF0F172A);
+  /// Subtle recessed surface: Soft Cloud Off-White (inputs, KPI tiles, segmented tracks)
+  static const Color subtleSurface = Color(0xFFF7F8FA);
 
-  /// Secondary / Muted Text: Steel Gray
-  static const Color secondaryText = Color(0xFF475569);
+  /// Primary Text: Soft Charcoal Ink
+  static const Color primaryText = Color(0xFF1F2937);
 
-  /// Hairline Borders & Dividers: Machined Aluminum
-  static const Color hairlineBorder = Color(0xFFCBD5E1);
+  /// Secondary / Muted Text: Calm Cool Gray (WCAG AA on white)
+  static const Color secondaryText = Color(0xFF6B7280);
 
-  /// Status — Working (Industrial Emerald)
-  static const Color workingText = Color(0xFF15803D);
-  static const Color workingFill = Color(0xFFDCFCE7);
+  /// Hairline Borders & Dividers: Soft neutral hairline
+  static const Color hairlineBorder = Color(0xFFE5E7EB);
 
-  /// Status — Needs Service (Caution Amber)
-  static const Color needsServiceText = Color(0xFFB45309);
-  static const Color needsServiceFill = Color(0xFFFEF3C7);
+  /// Status — Working (Soft Sage Green)
+  static const Color workingText = Color(0xFF2E6B4E);
+  static const Color workingFill = Color(0xFFEDF7F1);
 
-  /// Status — Broken (Fault Crimson)
-  static const Color brokenText = Color(0xFFB91C1C);
-  static const Color brokenFill = Color(0xFFFEE2E2);
+  /// Status — Needs Service (Soft Honey Ochre)
+  static const Color needsServiceText = Color(0xFF8F5B14);
+  static const Color needsServiceFill = Color(0xFFFDF6E9);
+
+  /// Status — Broken (Soft Dusty Rose)
+  static const Color brokenText = Color(0xFFA63A3A);
+  static const Color brokenFill = Color(0xFFFDF0F0);
 }
 
-/// Shared industrial geometry & spacing constants.
+/// Shared minimalist geometry & spacing constants.
 abstract final class AppDimensions {
-  static const double borderWidth = 1.5;
-  static const double focusBorderWidth = 2.0;
-  static const double radiusValue = 6.0;
+  static const double borderWidth = 1.0;
+  static const double focusBorderWidth = 1.5;
+  static const double radiusValue = 10.0;
   static const BorderRadius borderRadius = BorderRadius.all(
     Radius.circular(radiusValue),
   );
@@ -139,7 +145,28 @@ abstract final class AppTypography {
   }
 }
 
-/// Centralized flat, border-first industrial ThemeData.
+/// Minimalist fade-only page transition (no slide or zoom).
+class _MinimalFadePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _MinimalFadePageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return FadeTransition(opacity: curved, child: child);
+  }
+}
+
+/// Centralized flat, minimalist soft-palette ThemeData on a pure white canvas.
 abstract final class AppTheme {
   static OutlineInputBorder _inputBorder(
     Color color, {
@@ -178,10 +205,20 @@ abstract final class AppTheme {
       cardColor: AppColors.cardSurface,
       dividerColor: AppColors.hairlineBorder,
       shadowColor: Colors.transparent,
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: AppColors.primarySlate.withValues(alpha: 0.05),
+      hoverColor: AppColors.subtleSurface,
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          for (final platform in TargetPlatform.values)
+            platform: const _MinimalFadePageTransitionsBuilder(),
+        },
+      ),
       textTheme: baseTextTheme,
       appBarTheme: AppBarThemeData(
-        backgroundColor: AppColors.primarySlate,
-        foregroundColor: AppColors.cardSurface,
+        backgroundColor: AppColors.appBackground,
+        foregroundColor: AppColors.primaryText,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
         elevation: 0,
         scrolledUnderElevation: 0,
         shadowColor: Colors.transparent,
@@ -189,14 +226,14 @@ abstract final class AppTheme {
         centerTitle: false,
         titleTextStyle: AppTypography.heading(
           fontSize: 18,
-          fontWeight: FontWeight.w700,
-          color: AppColors.cardSurface,
+          fontWeight: FontWeight.w600,
+          color: AppColors.primaryText,
           letterSpacing: -0.2,
         ),
-        iconTheme: const IconThemeData(color: AppColors.cardSurface, size: 22),
+        iconTheme: const IconThemeData(color: AppColors.primaryText, size: 22),
         shape: const Border(
           bottom: BorderSide(
-            color: AppColors.primarySlate,
+            color: AppColors.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
         ),
@@ -222,7 +259,7 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
-        fillColor: AppColors.cardSurface,
+        fillColor: AppColors.subtleSurface,
         isDense: false,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
         labelStyle: AppTypography.label(
@@ -247,7 +284,7 @@ abstract final class AppTheme {
         border: _inputBorder(AppColors.hairlineBorder),
         enabledBorder: _inputBorder(AppColors.hairlineBorder),
         focusedBorder: _inputBorder(
-          AppColors.calibrationOrange,
+          AppColors.primarySlate,
           width: AppDimensions.focusBorderWidth,
         ),
         errorBorder: _inputBorder(AppColors.brokenText),
@@ -283,13 +320,13 @@ abstract final class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           backgroundColor: AppColors.cardSurface,
-          foregroundColor: AppColors.primarySlate,
+          foregroundColor: AppColors.primaryText,
           elevation: 0,
           shadowColor: Colors.transparent,
           minimumSize: const Size(double.infinity, AppDimensions.minTouchTarget),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           side: const BorderSide(
-            color: AppColors.primarySlate,
+            color: AppColors.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
           shape: const RoundedRectangleBorder(
@@ -335,10 +372,6 @@ abstract final class AppTheme {
         highlightElevation: 0,
         shape: const RoundedRectangleBorder(
           borderRadius: AppDimensions.borderRadius,
-          side: BorderSide(
-            color: AppColors.primarySlate,
-            width: AppDimensions.borderWidth,
-          ),
         ),
         extendedTextStyle: AppTypography.label(
           fontSize: 14,
@@ -368,10 +401,10 @@ abstract final class AppTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
-            top: Radius.circular(AppDimensions.radiusValue),
+            top: Radius.circular(16),
           ),
           side: BorderSide(
-            color: AppColors.primarySlate,
+            color: AppColors.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
         ),
@@ -383,14 +416,14 @@ abstract final class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: AppDimensions.borderRadius,
           side: BorderSide(
-            color: AppColors.primarySlate,
+            color: AppColors.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: AppColors.cardSurface,
-        selectedColor: AppColors.calibrationOrangeFill,
+        backgroundColor: AppColors.subtleSurface,
+        selectedColor: AppColors.primarySlate,
         elevation: 0,
         pressElevation: 0,
         shadowColor: Colors.transparent,

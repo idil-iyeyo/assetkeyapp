@@ -179,11 +179,11 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                                     vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.appBackground,
-                                    borderRadius: BorderRadius.circular(4),
+                                    color: AppColors.cardSurface,
+                                    borderRadius: BorderRadius.circular(6),
                                     border: Border.all(
                                       color: AppColors.hairlineBorder,
-                                      width: 1.2,
+                                      width: AppDimensions.borderWidth,
                                     ),
                                   ),
                                   child: Text(
@@ -234,11 +234,11 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               decoration: const BoxDecoration(
-                color: AppColors.appBackground,
+                color: AppColors.subtleSurface,
                 border: Border(
                   bottom: BorderSide(
                     color: AppColors.hairlineBorder,
-                    width: 1.0,
+                    width: AppDimensions.borderWidth,
                   ),
                 ),
               ),
@@ -249,7 +249,7 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                       'SHOWING ${items.length} OF ${provider.totalCount} ASSETS',
                       style: AppTypography.mono(
                         fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                         color: AppColors.secondaryText,
                       ),
                     ),
@@ -263,7 +263,7 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                       minimumSize: const Size(44, 36),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: AppColors.calibrationOrangeFill,
+                      foregroundColor: AppColors.primarySlate,
                     ),
                     child: const Text('Clear'),
                   ),
@@ -425,8 +425,8 @@ class _FilterChipButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: selected
-          ? AppColors.calibrationOrangeFill
-          : AppColors.appBackground,
+          ? AppColors.primarySlate
+          : AppColors.subtleSurface,
       borderRadius: AppDimensions.borderRadius,
       child: InkWell(
         onTap: onTap,
@@ -438,7 +438,7 @@ class _FilterChipButton extends StatelessWidget {
             borderRadius: AppDimensions.borderRadius,
             border: Border.all(
               color: selected
-                  ? AppColors.calibrationOrangeFill
+                  ? AppColors.primarySlate
                   : AppColors.hairlineBorder,
               width: AppDimensions.borderWidth,
             ),
@@ -448,7 +448,7 @@ class _FilterChipButton extends StatelessWidget {
             label,
             style: AppTypography.label(
               fontSize: 13,
-              fontWeight: FontWeight.w700,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
               color: selected ? AppColors.cardSurface : AppColors.primaryText,
             ),
           ),

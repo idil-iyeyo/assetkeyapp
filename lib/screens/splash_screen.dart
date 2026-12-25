@@ -92,14 +92,14 @@ class _SplashScreenState extends State<SplashScreen> {
                         const SizedBox(height: 24),
                         Center(
                           child: Container(
-                            width: 108,
-                            height: 108,
+                            width: 88,
+                            height: 88,
                             decoration: BoxDecoration(
-                              color: AppColors.cardSurface,
-                              borderRadius: AppDimensions.borderRadius,
+                              color: AppColors.subtleSurface,
+                              borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: AppColors.primarySlate,
-                                width: 2,
+                                color: AppColors.hairlineBorder,
+                                width: AppDimensions.borderWidth,
                               ),
                             ),
                             child: const CustomPaint(
@@ -130,21 +130,18 @@ class _SplashScreenState extends State<SplashScreen> {
                           ),
                         ),
                         const SizedBox(height: 36),
-                        Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            color: AppColors.cardSurface,
-                            borderRadius: AppDimensions.borderRadius,
-                            border: Border.all(
-                              color: AppColors.hairlineBorder,
-                              width: AppDimensions.borderWidth,
-                            ),
-                          ),
-                          child: const LinearProgressIndicator(
-                            minHeight: 6,
-                            backgroundColor: AppColors.appBackground,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              AppColors.calibrationOrange,
+                        Center(
+                          child: SizedBox(
+                            width: 160,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(2),
+                              child: const LinearProgressIndicator(
+                                minHeight: 2.5,
+                                backgroundColor: AppColors.subtleSurface,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  AppColors.primarySlate,
+                                ),
+                              ),
                             ),
                           ),
                         ),

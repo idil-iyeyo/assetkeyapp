@@ -91,8 +91,8 @@ class EquipmentDetailsScreen extends StatelessWidget {
               equipment.assetId,
               style: AppTypography.mono(
                 fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.cardSurface,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primaryText,
               ),
             ),
             actions: [
@@ -239,7 +239,7 @@ class _EquipmentHeaderCard extends StatelessWidget {
         color: AppColors.cardSurface,
         borderRadius: AppDimensions.borderRadius,
         border: Border.all(
-          color: AppColors.primarySlate,
+          color: AppColors.hairlineBorder,
           width: AppDimensions.borderWidth,
         ),
       ),
@@ -256,8 +256,8 @@ class _EquipmentHeaderCard extends StatelessWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.primarySlate,
-                    borderRadius: BorderRadius.circular(4),
+                    color: AppColors.subtleSurface,
+                    borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     equipment.assetId,
@@ -265,8 +265,8 @@ class _EquipmentHeaderCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.mono(
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.cardSurface,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primarySlate,
                     ),
                   ),
                 ),
@@ -382,7 +382,10 @@ class _MaintenanceLogTile extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(width: 4, color: newStyle.textColor),
+              Container(
+                width: 3,
+                color: newStyle.textColor.withValues(alpha: 0.7),
+              ),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
@@ -427,10 +430,10 @@ class _MaintenanceLogTile extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: newStyle.fillColor,
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: newStyle.textColor,
-                            width: 1.2,
+                            color: newStyle.textColor.withValues(alpha: 0.22),
+                            width: AppDimensions.borderWidth,
                           ),
                         ),
                         child: Text(

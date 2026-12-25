@@ -70,7 +70,7 @@ class DashboardScreen extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -110,7 +110,7 @@ class DashboardScreen extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 24),
           Row(
             children: [
               Expanded(
@@ -134,7 +134,7 @@ class DashboardScreen extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           if (provider.isLoading)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
@@ -151,7 +151,7 @@ class DashboardScreen extends StatelessWidget {
                 color: AppColors.workingFill,
                 borderRadius: AppDimensions.borderRadius,
                 border: Border.all(
-                  color: AppColors.workingText,
+                  color: AppColors.workingText.withValues(alpha: 0.25),
                   width: AppDimensions.borderWidth,
                 ),
               ),

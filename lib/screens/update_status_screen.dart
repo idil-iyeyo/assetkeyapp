@@ -102,10 +102,10 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.cardSurface,
+                    color: AppColors.subtleSurface,
                     borderRadius: AppDimensions.borderRadius,
                     border: Border.all(
-                      color: AppColors.primarySlate,
+                      color: AppColors.hairlineBorder,
                       width: AppDimensions.borderWidth,
                     ),
                   ),
@@ -117,15 +117,19 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.primarySlate,
-                          borderRadius: BorderRadius.circular(4),
+                          color: AppColors.cardSurface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: AppColors.hairlineBorder,
+                            width: AppDimensions.borderWidth,
+                          ),
                         ),
                         child: Text(
                           widget.equipment.assetId,
                           style: AppTypography.mono(
                             fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.cardSurface,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primarySlate,
                           ),
                         ),
                       ),
@@ -299,8 +303,12 @@ class _StatusRadioCard extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: AppDimensions.borderRadius,
               border: Border.all(
-                color: selected ? style.textColor : AppColors.hairlineBorder,
-                width: selected ? 2.0 : AppDimensions.borderWidth,
+                color: selected
+                    ? style.textColor.withValues(alpha: 0.45)
+                    : AppColors.hairlineBorder,
+                width: selected
+                    ? AppDimensions.focusBorderWidth
+                    : AppDimensions.borderWidth,
               ),
             ),
             child: Row(

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 
-/// Flat bordered KPI tile displaying a live equipment status count in JetBrains Mono.
+/// Minimalist KPI tile displaying a live equipment status count in JetBrains Mono.
 class KpiCounterTile extends StatelessWidget {
   const KpiCounterTile({
     super.key,
@@ -24,18 +24,18 @@ class KpiCounterTile extends StatelessWidget {
       button: onTap != null,
       label: '$label: $count assets',
       child: Material(
-        color: AppColors.cardSurface,
+        color: AppColors.subtleSurface,
         borderRadius: AppDimensions.borderRadius,
         child: InkWell(
           onTap: onTap,
           borderRadius: AppDimensions.borderRadius,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 98),
+            constraints: const BoxConstraints(minHeight: 96),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               borderRadius: AppDimensions.borderRadius,
               border: Border.all(
-                color: accentColor,
+                color: AppColors.hairlineBorder,
                 width: AppDimensions.borderWidth,
               ),
             ),
@@ -47,37 +47,43 @@ class KpiCounterTile extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: badgeFill,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            label.toUpperCase(),
-                            maxLines: 1,
-                            style: AppTypography.label(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
                               color: accentColor,
-                              letterSpacing: 0.4,
+                              shape: BoxShape.circle,
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                label.toUpperCase(),
+                                maxLines: 1,
+                                style: AppTypography.label(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.secondaryText,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     if (onTap != null) ...[
                       const SizedBox(width: 4),
-                      Icon(
+                      const Icon(
                         Icons.arrow_outward,
-                        size: 14,
-                        color: accentColor,
+                        size: 13,
+                        color: AppColors.secondaryText,
                       ),
                     ],
                   ],

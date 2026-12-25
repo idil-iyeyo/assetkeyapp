@@ -76,7 +76,7 @@ class ProfileScreen extends StatelessWidget {
               color: AppColors.cardSurface,
               borderRadius: AppDimensions.borderRadius,
               border: Border.all(
-                color: AppColors.primarySlate,
+                color: AppColors.hairlineBorder,
                 width: AppDimensions.borderWidth,
               ),
             ),
@@ -93,8 +93,8 @@ class ProfileScreen extends StatelessWidget {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.primarySlate,
-                          borderRadius: BorderRadius.circular(4),
+                          color: AppColors.subtleSurface,
+                          borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           user?.staffId ?? 'TECH-000',
@@ -102,8 +102,8 @@ class ProfileScreen extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.mono(
                             fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.cardSurface,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primarySlate,
                           ),
                         ),
                       ),
@@ -117,10 +117,12 @@ class ProfileScreen extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: AppColors.workingFill,
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: AppColors.workingText,
-                            width: 1.2,
+                            color: AppColors.workingText.withValues(
+                              alpha: 0.25,
+                            ),
+                            width: AppDimensions.borderWidth,
                           ),
                         ),
                         child: Text(
@@ -197,15 +199,15 @@ class ProfileScreen extends StatelessWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.calibrationOrangeFill,
-                        borderRadius: BorderRadius.circular(4),
+                        color: AppColors.accentSoftFill,
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         'UN SDG 9',
                         style: AppTypography.mono(
                           fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.cardSurface,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.calibrationOrangeFill,
                         ),
                       ),
                     ),
@@ -253,8 +255,8 @@ class ProfileScreen extends StatelessWidget {
             onPressed: auth.isLoading ? null : () => _handleSignOut(context),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.brokenText,
-              side: const BorderSide(
-                color: AppColors.brokenText,
+              side: BorderSide(
+                color: AppColors.brokenText.withValues(alpha: 0.35),
                 width: AppDimensions.borderWidth,
               ),
             ),

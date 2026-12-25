@@ -40,7 +40,7 @@ class EquipmentStatusStyle {
   }
 }
 
-/// Crisp, high-contrast status badge with `1.5px` semantic border and `6px` radius.
+/// Soft, high-contrast status badge with subtle semantic border and dot indicator.
 class StatusBadge extends StatelessWidget {
   const StatusBadge({
     super.key,
@@ -62,9 +62,9 @@ class StatusBadge extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: style.fillColor,
-        borderRadius: AppDimensions.borderRadius,
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: style.textColor,
+          color: style.textColor.withValues(alpha: 0.22),
           width: AppDimensions.borderWidth,
         ),
       ),
@@ -72,11 +72,11 @@ class StatusBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 7,
-            height: 7,
+            width: 6,
+            height: 6,
             decoration: BoxDecoration(
               color: style.textColor,
-              borderRadius: BorderRadius.circular(1.5),
+              shape: BoxShape.circle,
             ),
           ),
           const SizedBox(width: 6),
@@ -84,9 +84,9 @@ class StatusBadge extends StatelessWidget {
             status.label.toUpperCase(),
             style: AppTypography.label(
               fontSize: compact ? 11 : 12,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
               color: style.textColor,
-              letterSpacing: 0.4,
+              letterSpacing: 0.3,
             ),
           ),
         ],

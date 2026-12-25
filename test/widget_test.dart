@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
@@ -103,6 +106,221 @@ void main() {
           Uri.parse('https://assetkey.web.app/asset/sc-03'),
         ),
         'SC-03',
+      );
+    });
+
+    test('NfcService decodes UTF-16BE, UTF-16LE, and cleans NUL/newline bytes', () {
+      final nfcService = NfcService();
+
+      NdefRecord buildUtf16Record(List<int> textBytes) {
+        final lang = utf8.encode('en');
+        final status = 0x80 | lang.length; // bit 7 = UTF-16
+        return NdefRecord(
+          typeNameFormat: TypeNameFormat.wellKnown,
+          type: Uint8List.fromList(<int>[0x54]),
+          identifier: Uint8List(0),
+          payload: Uint8List.fromList(<int>[status, ...lang, ...textBytes]),
+        );
+      }
+
+      // UTF-16BE with BOM for "pc-01\n\0"
+      final beBomBytes = <int>[
+        0xFE, 0xFF,
+        0x00, 0x70, 0x00, 0x63, 0x00, 0x2D, 0x00, 0x30, 0x00, 0x31,
+        0x00, 0x0A, 0x00, 0x00,
+      ];
+      expect(
+        nfcService.decodeAssetIdFromMessage(
+          NdefMessage(records: <NdefRecord>[buildUtf16Record(beBomBytes)]),
+        ),
+        'PC-01',
+      );
+
+      // UTF-16BE without BOM (spec default) for "HV-04"
+      final beNoBomBytes = <int>[
+        0x00, 0x48, 0x00, 0x56, 0x00, 0x2D, 0x00, 0x30, 0x00, 0x34,
+      ];
+      expect(
+        nfcService.decodeAssetIdFromMessage(
+          NdefMessage(records: <NdefRecord>[buildUtf16Record(beNoBomBytes)]),
+        ),
+        'HV-04',
+      );
+
+      // UTF-16LE with BOM for "sc-03\0"
+      final leBomBytes = <int>[
+        0xFF, 0xFE,
+        0x73, 0x00, 0x63, 0x00, 0x2D, 0x00, 0x30, 0x00, 0x33, 0x00,
+        0x00, 0x00,
+      ];
+      expect(
+        nfcService.decodeAssetIdFromMessage(
+          NdefMessage(records: <NdefRecord>[buildUtf16Record(leBomBytes)]),
+        ),
+        'SC-03',
+      );
+    });
+
+    test('NfcService decodes TypeNameFormat.absoluteUri records', () {
+      final nfcService = NfcService();
+      final record = NdefRecord(
+        typeNameFormat: TypeNameFormat.absoluteUri,
+        type: Uint8List.fromList(
+          utf8.encode('https://assetkey.web.app/?asset=HV-04'),
+        ),
+        identifier: Uint8List(0),
+        payload: Uint8List(0),
+      );
+      expect(
+        nfcService.decodeAssetIdFromMessage(
+          NdefMessage(records: <NdefRecord>[record]),
+        ),
+        'HV-04',
+      );
+    });
+
+    test('NfcService prioritizes RTD-Text over Android Application Record', () {
+      final nfcService = NfcService();
+      final aarRecord = NdefRecord(
+        typeNameFormat: TypeNameFormat.external,
+        type: Uint8List.fromList(utf8.encode('android.com:pkg')),
+        identifier: Uint8List(0),
+        payload: Uint8List.fromList(utf8.encode('com.assetkey.facility')),
+      );
+      final textRecord = nfcService.encodeNdefTextRecord('pc-01');
+      final message = NdefMessage(records: <NdefRecord>[aarRecord, textRecord]);
+
+      expect(nfcService.decodeAssetIdFromMessage(message), 'PC-01');
+    });
+
+    test('NfcService Android MethodChannel availability, read retry, and write flow', () async {
+      const channel = MethodChannel('com.assetkey.facility/nfc');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var availabilityReply = 'enabled';
+      final recordedCalls = <MethodCall>[];
+
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        recordedCalls.add(call);
+        return switch (call.method) {
+          'checkAvailability' => availabilityReply,
+          'startReadSession' => true,
+          'startWriteSession' => true,
+          'stopSession' => true,
+          _ => null,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final nfcService = NfcService();
+
+      availabilityReply = 'enabled';
+      expect(await nfcService.checkAvailability(), NfcHardwareState.enabled);
+      availabilityReply = 'disabled';
+      expect(await nfcService.checkAvailability(), NfcHardwareState.disabled);
+      availabilityReply = 'unsupported';
+      expect(await nfcService.checkAvailability(), NfcHardwareState.unsupported);
+
+      // Re-enable for read session tests
+      availabilityReply = 'enabled';
+      String? readAssetId;
+      String? lastError;
+      await nfcService.startReadSession(
+        onAssetIdRead: (id) => readAssetId = id,
+        onStatusUpdate: (_) {},
+        onError: (err) => lastError = err,
+      );
+
+      Future<void> sendNativeCallback(String method, Map<String, dynamic> args) async {
+        final data = const StandardMethodCodec().encodeMethodCall(
+          MethodCall(method, args),
+        );
+        await messenger.handlePlatformMessage(
+          channel.name,
+          data,
+          (_) {},
+        );
+      }
+
+      // First tap: blank/non-NDEF tag reports UID error without stopping session
+      final stopCallsBeforeError =
+          recordedCalls.where((c) => c.method == 'stopSession').length;
+      await sendNativeCallback('onTagRead', <String, dynamic>{
+        'isNdef': false,
+        'isFormatable': true,
+        'isWritable': true,
+        'uid': '04:AA:BB:CC',
+        'techList': <String>['NfcA', 'NdefFormatable'],
+        'records': <Map<String, dynamic>>[],
+        'readError': null,
+        'source': 'readerMode',
+      });
+      expect(lastError, contains('04:AA:BB:CC'));
+      expect(readAssetId, isNull);
+      expect(
+        recordedCalls.where((c) => c.method == 'stopSession').length,
+        stopCallsBeforeError,
+      );
+
+      // Second tap on same active session: valid RTD-Text succeeds
+      final pc01Record = nfcService.encodeNdefTextRecord('pc-01');
+      await sendNativeCallback('onTagRead', <String, dynamic>{
+        'isNdef': true,
+        'isFormatable': false,
+        'isWritable': true,
+        'uid': '04:11:22:33',
+        'techList': <String>['NfcA', 'Ndef'],
+        'records': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'tnf': 1,
+            'type': pc01Record.type,
+            'id': pc01Record.identifier,
+            'payload': pc01Record.payload,
+          },
+        ],
+        'readError': null,
+        'source': 'readerMode',
+      });
+      expect(readAssetId, 'PC-01');
+
+      // Write session: failure stays retryable, then success stops session
+      String? writtenId;
+      String? writeError;
+      await nfcService.startWriteSession(
+        assetId: 'hv-04',
+        onWriteSuccess: (id) => writtenId = id,
+        onError: (err) => writeError = err,
+      );
+      final writeCall = recordedCalls.lastWhere(
+        (c) => c.method == 'startWriteSession',
+      );
+      final sentRecords = (writeCall.arguments as Map)['records'] as List;
+      expect(sentRecords, hasLength(1));
+      expect((sentRecords.first as Map)['tnf'], 1);
+
+      final stopCallsBeforeWriteFail =
+          recordedCalls.where((c) => c.method == 'stopSession').length;
+      await sendNativeCallback('onWriteResult', <String, dynamic>{
+        'success': false,
+        'formatted': false,
+        'error': 'Tag moved too quickly.',
+      });
+      expect(writeError, 'Tag moved too quickly.');
+      expect(writtenId, isNull);
+      expect(
+        recordedCalls.where((c) => c.method == 'stopSession').length,
+        stopCallsBeforeWriteFail,
+      );
+
+      await sendNativeCallback('onWriteResult', <String, dynamic>{
+        'success': true,
+        'formatted': true,
+        'error': null,
+      });
+      expect(writtenId, 'HV-04');
+      expect(
+        recordedCalls.where((c) => c.method == 'stopSession').length,
+        stopCallsBeforeWriteFail + 1,
       );
     });
   });
@@ -394,10 +612,17 @@ void main() {
         expect(find.byTooltip('Technician Profile'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
+        // Verify pure white scaffold canvas
+        final dashboardContext = tester.element(find.text('AssetKey Dashboard'));
+        expect(
+          Theme.of(dashboardContext).scaffoldBackgroundColor,
+          const Color(0xFFFFFFFF),
+        );
+
         // Open Scan popup on narrow viewport & verify both Scan NFC and Key In ID modes
+        // pumpAndSettle confirms there are no repeating/fancy pulse animations left ticking
         await tester.tap(find.text('Scan'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
         expect(find.byType(NfcScanSheet), findsOneWidget);
         expect(tester.takeException(), isNull);
 

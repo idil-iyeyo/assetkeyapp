@@ -31,12 +31,12 @@ class EquipmentCard extends StatelessWidget {
         borderRadius: AppDimensions.borderRadius,
         child: Container(
           constraints: const BoxConstraints(minHeight: 84),
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: AppDimensions.borderRadius,
             border: Border.all(
               color: highlightBorder
-                  ? style.textColor
+                  ? style.textColor.withValues(alpha: 0.35)
                   : AppColors.hairlineBorder,
               width: AppDimensions.borderWidth,
             ),
@@ -55,12 +55,8 @@ class EquipmentCard extends StatelessWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.appBackground,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color: AppColors.primarySlate,
-                          width: 1.2,
-                        ),
+                        color: AppColors.subtleSurface,
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         equipment.assetId,
@@ -68,7 +64,7 @@ class EquipmentCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: AppTypography.mono(
                           fontSize: 13,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.primarySlate,
                         ),
                       ),

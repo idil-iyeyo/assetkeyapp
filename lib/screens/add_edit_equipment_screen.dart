@@ -176,7 +176,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                       color: AppColors.brokenFill,
                       borderRadius: AppDimensions.borderRadius,
                       border: Border.all(
-                        color: AppColors.brokenText,
+                        color: AppColors.brokenText.withValues(alpha: 0.3),
                         width: AppDimensions.borderWidth,
                       ),
                     ),
@@ -371,7 +371,9 @@ class _NfcWriteDialog extends StatefulWidget {
   State<_NfcWriteDialog> createState() => _NfcWriteDialogState();
 }
 
-class _NfcWriteDialogState extends State<_NfcWriteDialog> {
+class _NfcWriteDialogState extends State<_NfcWriteDialog>
+    with WidgetsBindingObserver {
+  NfcHardwareState? _hardwareState;
   String _status = 'INITIALIZING NFC WRITER...';
   bool _completed = false;
   bool _isError = false;
@@ -379,11 +381,20 @@ class _NfcWriteDialogState extends State<_NfcWriteDialog> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _beginWrite();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_completed) {
+      _beginWrite();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.nfcService.stopSession();
     super.dispose();
   }
@@ -393,16 +404,21 @@ class _NfcWriteDialogState extends State<_NfcWriteDialog> {
     if (!mounted) return;
     if (availability != NfcHardwareState.enabled) {
       setState(() {
+        _hardwareState = availability;
         _isError = true;
         _status = availability == NfcHardwareState.disabled
             ? 'NFC_DISABLED: Enable NFC radio in device settings.'
             : 'NO_NFC_HARDWARE: NTAG213 encoding requires physical NFC hardware.';
       });
+      await widget.nfcService.stopSession();
       return;
     }
 
     setState(() {
-      _status = 'HOLD BLANK NTAG213 TAG NEAR ANTENNA TO ENCODE "${widget.assetId}"';
+      _hardwareState = availability;
+      _isError = false;
+      _status =
+          'HOLD NTAG213 TAG STEADY AGAINST THE BACK CENTER OF YOUR PHONE TO ENCODE "${widget.assetId}"';
     });
 
     await widget.nfcService.startWriteSession(
@@ -449,13 +465,13 @@ class _NfcWriteDialogState extends State<_NfcWriteDialog> {
             decoration: BoxDecoration(
               color: _completed
                   ? AppColors.workingFill
-                  : (_isError ? AppColors.brokenFill : AppColors.appBackground),
+                  : (_isError ? AppColors.brokenFill : AppColors.subtleSurface),
               borderRadius: AppDimensions.borderRadius,
               border: Border.all(
                 color: _completed
-                    ? AppColors.workingText
+                    ? AppColors.workingText.withValues(alpha: 0.3)
                     : (_isError
-                          ? AppColors.brokenText
+                          ? AppColors.brokenText.withValues(alpha: 0.3)
                           : AppColors.hairlineBorder),
                 width: AppDimensions.borderWidth,
               ),
@@ -474,6 +490,18 @@ class _NfcWriteDialogState extends State<_NfcWriteDialog> {
         ],
       ),
       actions: [
+        if (!_completed && _hardwareState == NfcHardwareState.disabled)
+          TextButton(
+            onPressed: widget.nfcService.openNfcSettings,
+            child: const Text('Open NFC Settings'),
+          )
+        else if (!_completed &&
+            _isError &&
+            _hardwareState == NfcHardwareState.enabled)
+          TextButton(
+            onPressed: _beginWrite,
+            child: const Text('Retry'),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(_completed ? 'Done' : 'Cancel'),

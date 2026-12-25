@@ -70,15 +70,10 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.primarySlate,
-                      borderRadius: AppDimensions.borderRadius,
-                      border: Border.all(
-                        color: AppColors.primarySlate,
-                        width: AppDimensions.borderWidth,
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 8,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -92,15 +87,15 @@ class _LoginScreenState extends State<LoginScreen> {
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.calibrationOrangeFill,
-                                borderRadius: BorderRadius.circular(4),
+                                color: AppColors.accentSoftFill,
+                                borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
                                 'ASSETKEY',
                                 style: AppTypography.mono(
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.cardSurface,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.calibrationOrangeFill,
                                 ),
                               ),
                             ),
@@ -114,27 +109,28 @@ class _LoginScreenState extends State<LoginScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.mono(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.hairlineBorder,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.secondaryText,
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 16),
                         Text(
                           'Technician Authentication',
                           style: AppTypography.heading(
-                            fontSize: 22,
-                            color: AppColors.cardSurface,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryText,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 6),
                         Text(
                           'Sign in with registered facility credentials to access inspection logs.',
                           style: AppTypography.body(
-                            fontSize: 13,
-                            color: AppColors.hairlineBorder,
+                            fontSize: 14,
+                            color: AppColors.secondaryText,
                           ),
                         ),
                       ],
@@ -148,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         color: AppColors.brokenFill,
                         borderRadius: AppDimensions.borderRadius,
                         border: Border.all(
-                          color: AppColors.brokenText,
+                          color: AppColors.brokenText.withValues(alpha: 0.3),
                           width: AppDimensions.borderWidth,
                         ),
                       ),
@@ -177,7 +173,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                   ],
                   Container(
-                    padding: const EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       color: AppColors.cardSurface,
                       borderRadius: AppDimensions.borderRadius,
@@ -276,7 +272,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   if (auth.isLocalFallbackMode) ...[
                     const SizedBox(height: 12),
                     Material(
-                      color: AppColors.cardSurface,
+                      color: AppColors.subtleSurface,
                       borderRadius: AppDimensions.borderRadius,
                       child: InkWell(
                         onTap: _fillDemoCredential,
