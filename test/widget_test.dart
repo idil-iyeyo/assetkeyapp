@@ -538,9 +538,15 @@ void main() {
         await tester.pumpAndSettle();
 
         // Stage 1: blocked on AccountGateScreen (Email Verification required)
+        // Verify initial verification email was sent and exact profile preserved.
+        expect(authService.verificationEmailsSentCount, 1);
         expect(find.byType(AccountGateScreen), findsOneWidget);
         expect(find.byType(MainShellScreen), findsNothing);
         expect(find.text('Verify Your Email Address'), findsOneWidget);
+        expect(find.text('Shift Reliability Engineer'), findsOneWidget);
+        expect(find.text('TECH-205'), findsOneWidget);
+        expect(find.text('Facility Worker'), findsNothing);
+        expect(find.text('PENDING'), findsNothing);
 
         // Simulate Stage 1 email verification -> moves to Stage 2 Pending Approval
         await tester.ensureVisible(find.text('Verify Email (Sandbox)'));

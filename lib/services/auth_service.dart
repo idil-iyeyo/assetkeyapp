@@ -52,6 +52,11 @@ class AuthService {
   final Map<String, _LocalCredentialRecord> _localAccounts =
       <String, _LocalCredentialRecord>{};
   AuthSession? _currentLocalSession;
+  Completer<void>? _registrationGate;
+  int _verificationEmailsSentCount = 0;
+
+  /// Number of verification emails sent in this session (used by sandbox tests).
+  int get verificationEmailsSentCount => _verificationEmailsSentCount;
 
   void _seedDefaultLocalCredentials() {
     const orgId = AppConfig.defaultOrgId;
@@ -184,11 +189,17 @@ class AuthService {
 
     return FirebaseAuth.instance.userChanges().asyncMap((firebaseUser) async {
       if (firebaseUser == null) return null;
-      final profile = await _ensureCloudProfile(firebaseUser);
+      final gate = _registrationGate;
+      if (gate != null) {
+        await gate.future;
+      }
+      final current = FirebaseAuth.instance.currentUser;
+      if (current == null) return null;
+      final profile = await _ensureCloudProfile(current);
       return AuthSession(
-        uid: firebaseUser.uid,
-        email: (firebaseUser.email ?? profile.email).trim().toLowerCase(),
-        emailVerified: firebaseUser.emailVerified,
+        uid: current.uid,
+        email: (current.email ?? profile.email).trim().toLowerCase(),
+        emailVerified: current.emailVerified,
         profile: profile,
         activeOrgId: profile.activeOrgId,
       );
@@ -285,12 +296,15 @@ class AuthService {
       );
       _localAccounts[normalizedEmail] = record;
       await _firestoreService.createUserProfile(newUser);
+      _verificationEmailsSentCount++;
       final session = _buildLocalSession(record);
       _currentLocalSession = session;
       _localAuthController.add(session);
       return session;
     }
 
+    final gate = Completer<void>();
+    _registrationGate = gate;
     try {
       final credential = await FirebaseAuth.instance
           .createUserWithEmailAndPassword(
@@ -301,29 +315,40 @@ class AuthService {
       if (firebaseUser == null) {
         throw const AuthException('AUTH_FAILED: Account creation failed.');
       }
+      await firebaseUser.getIdToken(true);
       await firebaseUser.updateDisplayName(cleanName);
 
+      final resolvedEmail =
+          (firebaseUser.email ?? normalizedEmail).trim().toLowerCase();
       final appUser = AppUser(
         uid: firebaseUser.uid,
         fullName: cleanName,
         staffId: normalizedStaffId,
-        email: normalizedEmail,
+        email: resolvedEmail,
         activeOrgId: AppConfig.defaultOrgId,
         orgIds: const <String>[AppConfig.defaultOrgId],
         createdAt: DateTime.now(),
       );
       await _firestoreService.createUserProfile(appUser);
       await firebaseUser.sendEmailVerification();
+      _verificationEmailsSentCount++;
 
       return AuthSession(
         uid: firebaseUser.uid,
-        email: normalizedEmail,
+        email: resolvedEmail,
         emailVerified: firebaseUser.emailVerified,
         profile: appUser,
         activeOrgId: appUser.activeOrgId,
       );
     } on FirebaseAuthException catch (e) {
       throw AuthException(_mapFirebaseAuthError(e));
+    } finally {
+      if (!gate.isCompleted) {
+        gate.complete();
+      }
+      if (identical(_registrationGate, gate)) {
+        _registrationGate = null;
+      }
     }
   }
 
@@ -376,6 +401,7 @@ class AuthService {
 
   Future<void> resendVerificationEmail() async {
     if (_useLocalFallback) {
+      _verificationEmailsSentCount++;
       return;
     }
     final user = FirebaseAuth.instance.currentUser;
@@ -384,6 +410,7 @@ class AuthService {
     }
     try {
       await user.sendEmailVerification();
+      _verificationEmailsSentCount++;
     } on FirebaseAuthException catch (e) {
       throw AuthException(_mapFirebaseAuthError(e));
     }

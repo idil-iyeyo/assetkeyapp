@@ -350,7 +350,22 @@ class FirestoreService {
       _localUsers[user.uid] = user;
       return;
     }
-    await _usersRef.doc(user.uid).set(user.toMap(useServerTimestamps: true));
+    final docRef = _usersRef.doc(user.uid);
+    final existing = await docRef.get();
+    if (!existing.exists) {
+      await docRef.set(user.toMap(useServerTimestamps: true));
+      return;
+    }
+    final cleanOrgIds = user.orgIds.isEmpty
+        ? <String>[user.activeOrgId]
+        : List<String>.unmodifiable(user.orgIds);
+    await docRef.update(<String, dynamic>{
+      'fullName': user.fullName.trim(),
+      'staffId': user.staffId.trim().toUpperCase(),
+      'activeOrgId': user.activeOrgId,
+      'orgIds': cleanOrgIds,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   Future<AppUser?> getUserProfile(String uid) async {

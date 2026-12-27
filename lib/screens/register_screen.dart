@@ -162,8 +162,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 prefixIcon: Icon(Icons.badge_outlined),
                               ),
                               validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
+                                final trimmed = value?.trim() ?? '';
+                                if (trimmed.isEmpty) {
                                   return 'Full name is required.';
+                                }
+                                if (trimmed.length > AppConfig.maxNameLength) {
+                                  return 'Full name must be at most ${AppConfig.maxNameLength} characters.';
                                 }
                                 return null;
                               },
