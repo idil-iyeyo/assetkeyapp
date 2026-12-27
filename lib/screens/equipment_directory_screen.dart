@@ -105,7 +105,9 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
     final provider = context.watch<EquipmentProvider>();
     final items = provider.filteredEquipment;
     final hasActiveFilter =
-        provider.statusFilter != null || provider.searchQuery.trim().isNotEmpty;
+        provider.showArchived ||
+        provider.statusFilter != null ||
+        provider.searchQuery.trim().isNotEmpty;
 
     return Scaffold(
       backgroundColor: AppColors.appBackground,
@@ -211,8 +213,13 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                     children: [
                       _FilterChipButton(
                         label: 'All (${provider.totalCount})',
-                        selected: provider.statusFilter == null,
-                        onTap: () => provider.setStatusFilter(null),
+                        selected:
+                            !provider.showArchived &&
+                            provider.statusFilter == null,
+                        onTap: () {
+                          provider.setShowArchived(false);
+                          provider.setStatusFilter(null);
+                        },
                       ),
                       const SizedBox(width: 8),
                       ...EquipmentStatus.values.map((status) {
@@ -221,11 +228,18 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                           child: _FilterChipButton(
                             label:
                                 '${status.label} (${_countForStatus(provider, status)})',
-                            selected: provider.statusFilter == status,
+                            selected:
+                                !provider.showArchived &&
+                                provider.statusFilter == status,
                             onTap: () => provider.setStatusFilter(status),
                           ),
                         );
                       }),
+                      _FilterChipButton(
+                        label: 'Archived (${provider.archivedCount})',
+                        selected: provider.showArchived,
+                        onTap: () => provider.setShowArchived(true),
+                      ),
                     ],
                   ),
                 ),
@@ -250,7 +264,9 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      'SHOWING ${items.length} OF ${provider.totalCount} ASSETS',
+                      provider.showArchived
+                          ? 'SHOWING ${items.length} ARCHIVED ASSETS'
+                          : 'SHOWING ${items.length} OF ${provider.totalCount} ASSETS',
                       style: AppTypography.mono(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -299,7 +315,9 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'NO MATCHING EQUIPMENT RECORDS',
+                              provider.showArchived
+                                  ? 'NO ARCHIVED EQUIPMENT RECORDS'
+                                  : 'NO MATCHING EQUIPMENT RECORDS',
                               style: AppTypography.mono(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,

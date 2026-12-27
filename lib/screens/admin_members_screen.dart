@@ -6,8 +6,26 @@ import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/org_member.dart';
 import 'package:assetkeyapp/providers/admin_members_provider.dart';
 import 'package:assetkeyapp/providers/auth_provider.dart';
+import 'package:assetkeyapp/services/auth_service.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
+
+/// Shared validated dialog allowing Admins to edit a member's Full Name and Staff ID.
+Future<({String fullName, String staffId})?> showEditMemberDetailsDialog({
+  required BuildContext context,
+  required String initialFullName,
+  required String initialStaffId,
+  String title = 'Edit Member Details',
+}) {
+  return showDialog<({String fullName, String staffId})>(
+    context: context,
+    builder: (_) => _EditMemberDetailsDialog(
+      title: title,
+      initialFullName: initialFullName,
+      initialStaffId: initialStaffId,
+    ),
+  );
+}
 
 enum _MemberSegment { pending, active, inactive }
 
@@ -199,6 +217,43 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
     if (!mounted || !ok) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('UPDATED // ${target.staffId}')),
+    );
+  }
+
+  Future<void> _showEditDetailsDialog({
+    required OrgMember target,
+    required OrgMember adminActor,
+    required bool isSelf,
+  }) async {
+    final result = await showEditMemberDetailsDialog(
+      context: context,
+      initialFullName: target.fullName,
+      initialStaffId: target.staffId,
+      title: isSelf ? 'Edit Your Admin Profile' : 'Edit Member Details',
+    );
+    if (result == null || !mounted) return;
+
+    final membersProvider = context.read<AdminMembersProvider>();
+    final authService = context.read<AuthService>();
+    final ok = await membersProvider.updateMemberDetails(
+      targetUid: target.uid,
+      adminActor: adminActor,
+      fullName: result.fullName,
+      staffId: result.staffId,
+      alsoSyncPrivateUserProfile: isSelf,
+    );
+    if (!mounted || !ok) return;
+    if (isSelf) {
+      await authService.updateCurrentDisplayName(
+        result.fullName,
+        staffId: result.staffId,
+      );
+      if (!mounted) return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('UPDATED // ${result.fullName} · ${result.staffId}'),
+      ),
     );
   }
 
@@ -429,6 +484,11 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                                     adminActor: adminActor,
                                   ),
                             ),
+                            onEditDetails: () => _showEditDetailsDialog(
+                              target: member,
+                              adminActor: adminActor,
+                              isSelf: isSelf,
+                            ),
                           );
                         },
                       ),
@@ -505,6 +565,7 @@ class _MemberCard extends StatelessWidget {
     required this.onChangeRole,
     required this.onSuspend,
     required this.onReactivate,
+    required this.onEditDetails,
   });
 
   final OrgMember member;
@@ -516,6 +577,7 @@ class _MemberCard extends StatelessWidget {
   final VoidCallback onChangeRole;
   final VoidCallback onSuspend;
   final VoidCallback onReactivate;
+  final VoidCallback onEditDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -621,69 +683,76 @@ class _MemberCard extends StatelessWidget {
               ),
             ),
           ],
-          if (!isSelf) ...[
-            const SizedBox(height: 12),
-            const Divider(),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (member.status == MembershipStatus.pending) ...[
-                  ElevatedButton.icon(
-                    onPressed: isMutating ? null : onApprove,
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(120, AppDimensions.minIconTarget),
-                    ),
-                    icon: const Icon(Icons.check, size: 18),
-                    label: const Text('Approve'),
+          const SizedBox(height: 12),
+          const Divider(),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: isMutating ? null : onEditDetails,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(124, AppDimensions.minIconTarget),
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Edit Details'),
+              ),
+              if (!isSelf && member.status == MembershipStatus.pending) ...[
+                ElevatedButton.icon(
+                  onPressed: isMutating ? null : onApprove,
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(120, AppDimensions.minIconTarget),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: isMutating ? null : onReject,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(110, AppDimensions.minIconTarget),
-                      foregroundColor: AppColors.brokenText,
-                      side: BorderSide(
-                        color: AppColors.brokenText.withValues(alpha: 0.35),
-                      ),
+                  icon: const Icon(Icons.check, size: 18),
+                  label: const Text('Approve'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: isMutating ? null : onReject,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(110, AppDimensions.minIconTarget),
+                    foregroundColor: AppColors.brokenText,
+                    side: BorderSide(
+                      color: AppColors.brokenText.withValues(alpha: 0.35),
                     ),
-                    icon: const Icon(Icons.close, size: 18),
-                    label: const Text('Reject'),
                   ),
-                ] else if (member.status == MembershipStatus.approved) ...[
-                  OutlinedButton.icon(
-                    onPressed: isMutating ? null : onChangeRole,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(130, AppDimensions.minIconTarget),
+                  icon: const Icon(Icons.close, size: 18),
+                  label: const Text('Reject'),
+                ),
+              ] else if (!isSelf &&
+                  member.status == MembershipStatus.approved) ...[
+                OutlinedButton.icon(
+                  onPressed: isMutating ? null : onChangeRole,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(130, AppDimensions.minIconTarget),
+                  ),
+                  icon: const Icon(Icons.badge_outlined, size: 18),
+                  label: const Text('Change Role'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: isMutating ? null : onSuspend,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(120, AppDimensions.minIconTarget),
+                    foregroundColor: AppColors.brokenText,
+                    side: BorderSide(
+                      color: AppColors.brokenText.withValues(alpha: 0.35),
                     ),
-                    icon: const Icon(Icons.badge_outlined, size: 18),
-                    label: const Text('Change Role'),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: isMutating ? null : onSuspend,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(120, AppDimensions.minIconTarget),
-                      foregroundColor: AppColors.brokenText,
-                      side: BorderSide(
-                        color: AppColors.brokenText.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    icon: const Icon(Icons.block, size: 18),
-                    label: const Text('Suspend'),
+                  icon: const Icon(Icons.block, size: 18),
+                  label: const Text('Suspend'),
+                ),
+              ] else if (!isSelf) ...[
+                ElevatedButton.icon(
+                  onPressed: isMutating ? null : onReactivate,
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(140, AppDimensions.minIconTarget),
                   ),
-                ] else ...[
-                  ElevatedButton.icon(
-                    onPressed: isMutating ? null : onReactivate,
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(140, AppDimensions.minIconTarget),
-                    ),
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('Reactivate'),
-                  ),
-                ],
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Reactivate'),
+                ),
               ],
-            ),
-          ],
+            ],
+          ),
         ],
       ),
     );
@@ -795,6 +864,115 @@ class _ReasonDialogState extends State<_ReasonDialog> {
             context,
           ).pop((confirmed: true, reason: _controller.text)),
           child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _EditMemberDetailsDialog extends StatefulWidget {
+  const _EditMemberDetailsDialog({
+    required this.title,
+    required this.initialFullName,
+    required this.initialStaffId,
+  });
+
+  final String title;
+  final String initialFullName;
+  final String initialStaffId;
+
+  @override
+  State<_EditMemberDetailsDialog> createState() =>
+      _EditMemberDetailsDialogState();
+}
+
+class _EditMemberDetailsDialogState extends State<_EditMemberDetailsDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _staffIdController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialFullName);
+    _staffIdController = TextEditingController(text: widget.initialStaffId);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _staffIdController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final form = _formKey.currentState;
+    if (form == null || !form.validate()) return;
+    Navigator.of(context).pop((
+      fullName: _nameController.text.trim(),
+      staffId: _staffIdController.text.trim().toUpperCase(),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title, style: AppTypography.heading(fontSize: 18)),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _nameController,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Full Name',
+                  hintText: 'e.g., Ali Rahman',
+                ),
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) return 'Full name is required.';
+                  if (trimmed.length > AppConfig.maxNameLength) {
+                    return 'Max ${AppConfig.maxNameLength} characters.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _staffIdController,
+                inputFormatters: [UpperCaseTextFormatter()],
+                style: AppTypography.mono(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Staff / Admin ID',
+                  hintText: 'e.g., ADMIN-001',
+                ),
+                validator: (value) {
+                  final normalized = value?.trim().toUpperCase() ?? '';
+                  if (!AppConfig.staffIdPattern.hasMatch(normalized)) {
+                    return 'Use 2–32 chars (A-Z, 0-9, "-", "_").';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _submit,
+          child: const Text('Save'),
         ),
       ],
     );

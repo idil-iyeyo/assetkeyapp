@@ -1101,5 +1101,206 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'Archive & Restore tab + Admin/Technician equipment details editing + Admin profile edit',
+      (WidgetTester tester) async {
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+        final nfcService = NfcService();
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: nfcService,
+            firebaseConfigured: false,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+
+        // Sign in as Admin and edit own profile (Full Name & Staff ID)
+        await tester.tap(find.text('ADMIN-001'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit Profile'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.widgetWithText(TextFormField, 'Full Name'),
+          ),
+          'Lead Admin Engineer',
+        );
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.widgetWithText(TextFormField, 'Staff / Admin ID'),
+          ),
+          'LEAD-01',
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Save'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Lead Admin Engineer'), findsOneWidget);
+        expect(find.text('LEAD-01'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        // Edit PC-01 details as Admin using the prominent "Edit Equipment Details" button
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('PC-01'));
+        await tester.tap(find.text('PC-01'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit Equipment Details'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Equipment Name'),
+          'Digital Oscilloscope Gen 2',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Edit / Audit Note (Optional)'),
+          'Updated model label after bench audit.',
+        );
+        await tester.ensureVisible(find.text('Save Equipment'));
+        await tester.tap(find.text('Save Equipment'));
+        await tester.pumpAndSettle();
+        expect(find.text('Digital Oscilloscope Gen 2'), findsOneWidget);
+        expect(
+          find.text('Updated model label after bench audit.'),
+          findsOneWidget,
+        );
+        expect(find.text('Lead Admin Engineer · LEAD-01'), findsWidgets);
+
+        // Archive PC-01 as Admin -> disappears from active, appears in Archived (1)
+        await tester.tap(find.byTooltip('Archive Equipment'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Archive'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Archived (1)'), findsOneWidget);
+        expect(find.text('PC-01'), findsNothing);
+
+        // Sign out Admin and verify Technician can see Archived (1) AND edit equipment details
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        ScaffoldMessenger.of(
+          tester.element(find.byType(ProfileScreen)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(ProfileScreen), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Sign Out'));
+        await tester.tap(find.text('Sign Out'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Sign Out'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('AUTOFILL'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
+        expect(find.text('Archived (1)'), findsOneWidget);
+        await tester.ensureVisible(find.text('Archived (1)'));
+        await tester.tap(find.text('Archived (1)'));
+        await tester.pumpAndSettle();
+        expect(find.text('PC-01'), findsOneWidget);
+        expect(find.text('ARCHIVED'), findsOneWidget);
+
+        // Open archived PC-01 as Technician: sees Edit Equipment Details but NOT Restore Equipment
+        await tester.tap(find.text('PC-01'));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit Equipment Details'), findsOneWidget);
+        expect(find.text('Restore Equipment'), findsNothing);
+
+        // Technician edits room location on PC-01
+        await tester.tap(find.text('Edit Equipment Details'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Room Location'),
+          'Storage Vault S-02',
+        );
+        await tester.ensureVisible(find.text('Save Equipment'));
+        await tester.tap(find.text('Save Equipment'));
+        await tester.pumpAndSettle();
+        expect(find.text('Storage Vault S-02'), findsOneWidget);
+
+        // Sign out Technician -> Admin restores PC-01
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        ScaffoldMessenger.of(
+          tester.element(find.byType(ProfileScreen)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(ProfileScreen), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Sign Out'));
+        await tester.tap(find.text('Sign Out'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Sign Out'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('ADMIN-001'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Archived (1)'));
+        await tester.tap(find.text('Archived (1)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('PC-01'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Restore Equipment'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Restore'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        // Verify restored PC-01 is active again and Archived count returns to 0
+        expect(find.text('Update Status / Log Issue'), findsOneWidget);
+        expect(find.text('Restore Equipment'), findsNothing);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.text('Archived (0)'), findsOneWidget);
+      },
+    );
   });
 }

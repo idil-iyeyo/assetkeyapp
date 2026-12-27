@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/providers/equipment_provider.dart';
@@ -29,6 +30,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
   late final TextEditingController _assetIdController;
   late final TextEditingController _nameController;
   late final TextEditingController _roomController;
+  final TextEditingController _editNoteController = TextEditingController();
   late EquipmentStatus _selectedStatus;
 
   String? _duplicateError;
@@ -53,6 +55,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
     _assetIdController.dispose();
     _nameController.dispose();
     _roomController.dispose();
+    _editNoteController.dispose();
     super.dispose();
   }
 
@@ -92,6 +95,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
           updated: updated,
           previousStatus: existing.status,
           actor: actor,
+          note: _editNoteController.text.trim(),
         );
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -239,12 +243,14 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                               : 'Trimmed uppercase document key (encoded onto NFC tags).',
                         ),
                         validator: (value) {
-                          final trimmed = value?.trim() ?? '';
-                          if (trimmed.isEmpty) {
+                          final normalized = Equipment.normalizeAssetId(
+                            value ?? '',
+                          );
+                          if (normalized.isEmpty) {
                             return 'Asset ID is required.';
                           }
-                          if (trimmed.contains('/')) {
-                            return 'Asset ID cannot contain "/".';
+                          if (!AppConfig.assetIdPattern.hasMatch(normalized)) {
+                            return 'Use 1–${AppConfig.maxAssetIdLength} chars (A-Z, 0-9, ".", "_", "-").';
                           }
                           return null;
                         },
@@ -260,8 +266,13 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                           prefixIcon: Icon(Icons.precision_manufacturing_outlined),
                         ),
                         validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
+                          final trimmed = value?.trim() ?? '';
+                          if (trimmed.isEmpty) {
                             return 'Equipment name is required.';
+                          }
+                          if (trimmed.length >
+                              AppConfig.maxEquipmentNameLength) {
+                            return 'Max ${AppConfig.maxEquipmentNameLength} characters.';
                           }
                           return null;
                         },
@@ -277,8 +288,13 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                           prefixIcon: Icon(Icons.location_on_outlined),
                         ),
                         validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
+                          final trimmed = value?.trim() ?? '';
+                          if (trimmed.isEmpty) {
                             return 'Room location is required.';
+                          }
+                          if (trimmed.length >
+                              AppConfig.maxRoomLocationLength) {
+                            return 'Max ${AppConfig.maxRoomLocationLength} characters.';
                           }
                           return null;
                         },
@@ -310,6 +326,22 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                           }
                         },
                       ),
+                      if (widget.isEditMode) ...[
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _editNoteController,
+                          maxLength: AppConfig.maxNoteLength,
+                          minLines: 2,
+                          maxLines: 4,
+                          style: AppTypography.body(fontSize: 14),
+                          decoration: const InputDecoration(
+                            labelText: 'Edit / Audit Note (Optional)',
+                            hintText:
+                                'Summarize what changed (recorded in maintenance history)...',
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

@@ -49,6 +49,9 @@ class EquipmentProvider extends ChangeNotifier {
   EquipmentStatus? _statusFilter;
   EquipmentStatus? get statusFilter => _statusFilter;
 
+  bool _showArchived = false;
+  bool get showArchived => _showArchived;
+
   String _activitySearchQuery = '';
   String get activitySearchQuery => _activitySearchQuery;
 
@@ -74,7 +77,7 @@ class EquipmentProvider extends ChangeNotifier {
     _isActivityLoading = true;
 
     _equipmentSubscription = _firestoreService
-        .watchAllEquipment(orgId)
+        .watchAllEquipment(orgId, includeArchived: true)
         .listen(
           (items) {
             _allEquipment = items;
@@ -128,6 +131,7 @@ class EquipmentProvider extends ChangeNotifier {
       _allActivityLogs = <MaintenanceLog>[];
       _searchQuery = '';
       _statusFilter = null;
+      _showArchived = false;
       _activitySearchQuery = '';
       _activityStatusFilter = null;
       _activityTechnicianUidFilter = null;
@@ -146,25 +150,33 @@ class EquipmentProvider extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Live KPI Counters (Dashboard)
+  // Active vs Archived Partitions & Live KPI Counters (Dashboard)
   // ---------------------------------------------------------------------------
 
-  int get totalCount => _allEquipment.length;
+  List<Equipment> get activeEquipment =>
+      _allEquipment.where((e) => !e.isArchived).toList();
 
-  int get workingCount => _allEquipment
+  List<Equipment> get archivedEquipment =>
+      _allEquipment.where((e) => e.isArchived).toList();
+
+  int get totalCount => activeEquipment.length;
+
+  int get archivedCount => archivedEquipment.length;
+
+  int get workingCount => activeEquipment
       .where((e) => e.status == EquipmentStatus.working)
       .length;
 
-  int get needsServiceCount => _allEquipment
+  int get needsServiceCount => activeEquipment
       .where((e) => e.status == EquipmentStatus.needsService)
       .length;
 
   int get brokenCount =>
-      _allEquipment.where((e) => e.status == EquipmentStatus.broken).length;
+      activeEquipment.where((e) => e.status == EquipmentStatus.broken).length;
 
   /// Broken items first, then Needs Service, ordered by most recently inspected.
   List<Equipment> get recentAlerts {
-    final alerts = _allEquipment.where((e) => e.status.isAlert).toList();
+    final alerts = activeEquipment.where((e) => e.status.isAlert).toList();
     alerts.sort((a, b) {
       if (a.status != b.status) {
         if (a.status == EquipmentStatus.broken) return -1;
@@ -254,8 +266,11 @@ class EquipmentProvider extends ChangeNotifier {
 
   List<Equipment> get filteredEquipment {
     final query = _searchQuery.trim().toLowerCase();
-    return _allEquipment.where((item) {
-      if (_statusFilter != null && item.status != _statusFilter) {
+    final source = _showArchived ? archivedEquipment : activeEquipment;
+    return source.where((item) {
+      if (!_showArchived &&
+          _statusFilter != null &&
+          item.status != _statusFilter) {
         return false;
       }
       if (query.isEmpty) return true;
@@ -274,14 +289,25 @@ class EquipmentProvider extends ChangeNotifier {
   }
 
   void setStatusFilter(EquipmentStatus? status) {
-    if (_statusFilter == status) return;
+    if (!_showArchived && _statusFilter == status) return;
+    _showArchived = false;
     _statusFilter = status;
+    notifyListeners();
+  }
+
+  void setShowArchived(bool value) {
+    if (_showArchived == value) return;
+    _showArchived = value;
+    if (value) {
+      _statusFilter = null;
+    }
     notifyListeners();
   }
 
   void clearFilters() {
     _searchQuery = '';
     _statusFilter = null;
+    _showArchived = false;
     notifyListeners();
   }
 
@@ -294,6 +320,7 @@ class EquipmentProvider extends ChangeNotifier {
 
   /// Switches shell to Directory tab with an optional status filter without opening the keyboard.
   void switchToDirectory({EquipmentStatus? filter}) {
+    _showArchived = false;
     _statusFilter = filter;
     _activeTabIndex = 1;
     notifyListeners();
@@ -301,6 +328,7 @@ class EquipmentProvider extends ChangeNotifier {
 
   /// Switches shell to Directory tab and signals search input to request focus.
   void switchToDirectoryAndFocusSearch({EquipmentStatus? filter}) {
+    _showArchived = false;
     _statusFilter = filter;
     _activeTabIndex = 1;
     _directoryFocusTick++;
@@ -308,13 +336,18 @@ class EquipmentProvider extends ChangeNotifier {
   }
 
   /// Exact trimmed uppercase lookup used by NDEF NFC reads and HID barcode/auto-type scans.
+  /// Prefers active equipment first, falling back to archived items so history remains accessible.
   Equipment? findByAssetId(String rawCode) {
     final normalized = Equipment.normalizeAssetId(rawCode);
     if (normalized.isEmpty) return null;
+    Equipment? archivedMatch;
     for (final item in _allEquipment) {
-      if (item.assetId == normalized) return item;
+      if (item.assetId == normalized) {
+        if (!item.isArchived) return item;
+        archivedMatch ??= item;
+      }
     }
-    return null;
+    return archivedMatch;
   }
 
   Future<bool> assetExists(String assetId) =>

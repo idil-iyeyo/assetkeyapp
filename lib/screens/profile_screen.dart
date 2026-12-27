@@ -7,6 +7,7 @@ import 'package:assetkeyapp/models/org_member.dart';
 import 'package:assetkeyapp/providers/admin_members_provider.dart';
 import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/screens/admin_members_screen.dart';
+import 'package:assetkeyapp/services/auth_service.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/utils/apk_download.dart';
 import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
@@ -54,6 +55,51 @@ class ProfileScreen extends StatelessWidget {
     // AuthGateRouter pops back to root and displays LoginScreen automatically.
   }
 
+  Future<void> _editAdminProfile(
+    BuildContext context,
+    OrgMember member,
+  ) async {
+    final result = await showEditMemberDetailsDialog(
+      context: context,
+      initialFullName: member.fullName,
+      initialStaffId: member.staffId,
+      title: 'Edit Your Profile',
+    );
+    if (result == null || !context.mounted) return;
+
+    final adminMembers = context.read<AdminMembersProvider>();
+    final authService = context.read<AuthService>();
+    final ok = await adminMembers.updateMemberDetails(
+      targetUid: member.uid,
+      adminActor: member,
+      fullName: result.fullName,
+      staffId: result.staffId,
+      alsoSyncPrivateUserProfile: true,
+    );
+    if (!context.mounted) return;
+    if (ok) {
+      await authService.updateCurrentDisplayName(
+        result.fullName,
+        staffId: result.staffId,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'PROFILE UPDATED // ${result.fullName} · ${result.staffId}',
+          ),
+        ),
+      );
+    } else if (adminMembers.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text(adminMembers.errorMessage!),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -62,6 +108,13 @@ class ProfileScreen extends StatelessWidget {
     final pendingCount = auth.isAdmin
         ? context.select<AdminMembersProvider, int>((p) => p.pendingCount)
         : 0;
+    final displayName =
+        member?.fullName ?? user?.fullName ?? 'Facility Technician';
+    final displayStaffId = member?.staffId ?? user?.staffId ?? 'UNASSIGNED';
+    final hasPlaceholderProfile =
+        displayStaffId == 'PENDING' ||
+        displayStaffId == 'UNASSIGNED' ||
+        displayName == 'Facility Worker';
 
     return Scaffold(
       backgroundColor: AppColors.appBackground,
@@ -102,7 +155,7 @@ class ProfileScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            user?.staffId ?? 'TECH-000',
+                            displayStaffId,
                             style: AppTypography.mono(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -139,7 +192,7 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      user?.fullName ?? 'Facility Technician',
+                      displayName,
                       style: AppTypography.heading(fontSize: 20),
                     ),
                     const SizedBox(height: 4),
@@ -184,9 +237,58 @@ class ProfileScreen extends StatelessWidget {
                             : AppColors.workingText,
                       ),
                     ),
+                    if (auth.isAdmin && member != null) ...[
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: () => _editAdminProfile(context, member),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: const Text('Edit Profile'),
+                      ),
+                    ],
                   ],
                 ),
               ),
+              if (auth.isAdmin && member != null && hasPlaceholderProfile) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.needsServiceFill,
+                    borderRadius: AppDimensions.borderRadius,
+                    border: Border.all(
+                      color: AppColors.needsServiceText.withValues(alpha: 0.3),
+                      width: AppDimensions.borderWidth,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'PLACEHOLDER PROFILE DETECTED',
+                        style: AppTypography.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.needsServiceText,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Your account currently logs updates as "$displayName · $displayStaffId". Update your real name and Staff ID so logs show accurate accountability.',
+                        style: AppTypography.body(
+                          fontSize: 12,
+                          color: AppColors.primaryText,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      ElevatedButton.icon(
+                        onPressed: () => _editAdminProfile(context, member),
+                        icon: const Icon(Icons.badge_outlined, size: 18),
+                        label: const Text('Update Name & Staff ID'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (auth.isAdmin) ...[
                 const SizedBox(height: 14),
                 Material(

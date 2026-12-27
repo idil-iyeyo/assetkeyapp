@@ -162,7 +162,7 @@ class AuthService {
       fullName: firebaseUser.displayName?.trim().isNotEmpty == true
           ? firebaseUser.displayName!.trim()
           : 'Facility Worker',
-      staffId: 'PENDING',
+      staffId: 'UNASSIGNED',
       email: (firebaseUser.email ?? '').trim().toLowerCase(),
       activeOrgId: AppConfig.defaultOrgId,
       orgIds: const <String>[AppConfig.defaultOrgId],
@@ -436,6 +436,37 @@ class AuthService {
     );
     _localAuthController.add(updated);
     return updated;
+  }
+
+  Future<void> updateCurrentDisplayName(String fullName, {String? staffId}) async {
+    final cleanName = fullName.trim();
+    if (cleanName.isEmpty) return;
+
+    if (_useLocalFallback) {
+      final current = _currentLocalSession;
+      if (current == null) return;
+      final record = _localAccounts[current.email];
+      if (record == null) return;
+      final updatedUser = record.user.copyWith(
+        fullName: cleanName,
+        staffId: staffId?.trim().toUpperCase(),
+        updatedAt: DateTime.now(),
+      );
+      _localAccounts[current.email] = _LocalCredentialRecord(
+        password: record.password,
+        emailVerified: record.emailVerified,
+        user: updatedUser,
+      );
+      final updatedSession = _buildLocalSession(_localAccounts[current.email]!);
+      _currentLocalSession = updatedSession;
+      _localAuthController.add(updatedSession);
+      return;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    await user.updateDisplayName(cleanName);
+    await user.reload();
   }
 
   Future<void> signOut() async {

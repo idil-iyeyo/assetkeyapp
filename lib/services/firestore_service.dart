@@ -549,6 +549,77 @@ class FirestoreService {
     });
   }
 
+  /// Admin-only update of a member's `fullName` and `staffId`.
+  /// IMPORTANT: `reviewedByName` intentionally keeps `adminActor.fullName`
+  /// (pre-update) so it satisfies `firestore.rules` even on admin self-edits.
+  Future<void> updateMemberDetails({
+    required String orgId,
+    required String targetUid,
+    required OrgMember adminActor,
+    required String fullName,
+    required String staffId,
+    bool alsoSyncPrivateUserProfile = false,
+  }) async {
+    if (!adminActor.isAdmin) {
+      throw StateError('Only approved organization admins can edit members.');
+    }
+    final cleanName = fullName.trim();
+    final normalizedStaffId = staffId.trim().toUpperCase();
+    if (cleanName.isEmpty || cleanName.length > AppConfig.maxNameLength) {
+      throw ArgumentError(
+        'Full name must be 1–${AppConfig.maxNameLength} characters.',
+      );
+    }
+    if (!AppConfig.staffIdPattern.hasMatch(normalizedStaffId)) {
+      throw ArgumentError(
+        'Staff ID must be 2–${AppConfig.maxStaffIdLength} chars (A-Z, 0-9, "-", "_").',
+      );
+    }
+
+    if (_useLocalFallback) {
+      final members = _localOrgMembers(orgId);
+      final target = members[targetUid];
+      if (target == null) {
+        throw StateError('Member "$targetUid" not found.');
+      }
+      members[targetUid] = target.copyWith(
+        fullName: cleanName,
+        staffId: normalizedStaffId,
+        reviewedAt: DateTime.now(),
+        reviewedByUid: adminActor.uid,
+        reviewedByName: adminActor.fullName,
+      );
+      if (alsoSyncPrivateUserProfile) {
+        final existingUser = _localUsers[targetUid];
+        if (existingUser != null) {
+          _localUsers[targetUid] = existingUser.copyWith(
+            fullName: cleanName,
+            staffId: normalizedStaffId,
+            updatedAt: DateTime.now(),
+          );
+        }
+      }
+      _notifyLocalListeners();
+      return;
+    }
+
+    await _membersRef(orgId).doc(targetUid).update(<String, dynamic>{
+      'fullName': cleanName,
+      'staffId': normalizedStaffId,
+      'reviewedAt': FieldValue.serverTimestamp(),
+      'reviewedByUid': adminActor.uid,
+      'reviewedByName': adminActor.fullName,
+    });
+
+    if (alsoSyncPrivateUserProfile) {
+      await _usersRef.doc(targetUid).update(<String, dynamic>{
+        'fullName': cleanName,
+        'staffId': normalizedStaffId,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Equipment & Immutable Maintenance Log Streams
   // ---------------------------------------------------------------------------

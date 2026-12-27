@@ -162,6 +162,35 @@ class AdminMembersProvider extends ChangeNotifier {
     );
   }
 
+  Future<bool> updateMemberDetails({
+    required String targetUid,
+    required OrgMember adminActor,
+    required String fullName,
+    required String staffId,
+    bool alsoSyncPrivateUserProfile = false,
+  }) async {
+    _isMutating = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _firestoreService.updateMemberDetails(
+        orgId: _activeOrgId,
+        targetUid: targetUid,
+        adminActor: adminActor,
+        fullName: fullName,
+        staffId: staffId,
+        alsoSyncPrivateUserProfile: alsoSyncPrivateUserProfile,
+      );
+      return true;
+    } catch (e) {
+      _errorMessage = 'MEMBER_UPDATE_FAILED: $e';
+      return false;
+    } finally {
+      _isMutating = false;
+      notifyListeners();
+    }
+  }
+
   Future<bool> _runReview({
     required String targetUid,
     required OrgMember adminActor,

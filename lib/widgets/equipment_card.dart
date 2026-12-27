@@ -71,7 +71,31 @@ class EquipmentCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  StatusBadge(status: equipment.status, compact: true),
+                  if (equipment.isArchived)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.subtleSurface,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: AppColors.hairlineBorder,
+                          width: AppDimensions.borderWidth,
+                        ),
+                      ),
+                      child: Text(
+                        'ARCHIVED',
+                        style: AppTypography.mono(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                    )
+                  else
+                    StatusBadge(status: equipment.status, compact: true),
                 ],
               ),
               const SizedBox(height: 10),

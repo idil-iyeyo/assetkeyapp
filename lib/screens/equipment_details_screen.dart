@@ -204,7 +204,49 @@ class EquipmentDetailsScreen extends StatelessWidget {
                       equipment.lastInspectedAt,
                     ),
                   ),
-                  if (auth.canLogMaintenance) ...[
+                  if (equipment.isArchived) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.subtleSurface,
+                        borderRadius: AppDimensions.borderRadius,
+                        border: Border.all(
+                          color: AppColors.hairlineBorder,
+                          width: AppDimensions.borderWidth,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.archive_outlined,
+                            size: 18,
+                            color: AppColors.secondaryText,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'ARCHIVED ASSET — Hidden from active KPIs and directory. Audit history is preserved.',
+                              style: AppTypography.mono(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (equipment.isArchived && auth.canArchiveEquipment) ...[
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: () => _confirmArchive(context, equipment),
+                      icon: const Icon(Icons.unarchive_outlined),
+                      label: const Text('Restore Equipment'),
+                    ),
+                  ],
+                  if (!equipment.isArchived && auth.canLogMaintenance) ...[
                     const SizedBox(height: 14),
                     ElevatedButton.icon(
                       onPressed: () {
@@ -218,7 +260,24 @@ class EquipmentDetailsScreen extends StatelessWidget {
                       icon: const Icon(Icons.assignment_turned_in_outlined),
                       label: const Text('Update Status / Log Issue'),
                     ),
-                  ] else ...[
+                  ],
+                  if (auth.canManageEquipment) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => AddEditEquipmentScreen(
+                              existingEquipment: equipment,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit Equipment Details'),
+                    ),
+                  ],
+                  if (!auth.canLogMaintenance && !auth.canManageEquipment) ...[
                     const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.all(12),
