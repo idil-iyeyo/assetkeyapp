@@ -4,9 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/firebase_options.dart';
+import 'package:assetkeyapp/providers/admin_members_provider.dart';
 import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/providers/equipment_provider.dart';
-import 'package:assetkeyapp/screens/splash_screen.dart';
+import 'package:assetkeyapp/screens/auth_gate_router.dart';
 import 'package:assetkeyapp/services/auth_service.dart';
 import 'package:assetkeyapp/services/deep_link_service.dart';
 import 'package:assetkeyapp/services/firestore_service.dart';
@@ -57,7 +58,7 @@ Future<void> main() async {
   );
 }
 
-/// Root AssetKey application configuring MultiProvider and industrial theme.
+/// Root AssetKey application configuring MultiProvider, AuthGateRouter, and theme.
 class AssetKeyApp extends StatelessWidget {
   const AssetKeyApp({
     super.key,
@@ -94,15 +95,30 @@ class AssetKeyApp extends StatelessWidget {
         ChangeNotifierProxyProvider<AuthProvider, EquipmentProvider>(
           create: (_) => EquipmentProvider(
             firestoreService: firestoreService,
-            requireAuth: firebaseConfigured,
           ),
           update: (_, auth, equipment) {
-            final provider = equipment ??
-                EquipmentProvider(
-                  firestoreService: firestoreService,
-                  requireAuth: firebaseConfigured,
-                );
-            provider.syncAuthState(isAuthenticated: auth.isAuthenticated);
+            final provider =
+                equipment ??
+                EquipmentProvider(firestoreService: firestoreService);
+            provider.syncAuthState(
+              isApproved: auth.isApprovedAccess,
+              orgId: auth.activeOrgId,
+            );
+            return provider;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, AdminMembersProvider>(
+          create: (_) => AdminMembersProvider(
+            firestoreService: firestoreService,
+          ),
+          update: (_, auth, adminMembers) {
+            final provider =
+                adminMembers ??
+                AdminMembersProvider(firestoreService: firestoreService);
+            provider.syncAdminAccess(
+              isAdmin: auth.isAdmin,
+              orgId: auth.activeOrgId,
+            );
             return provider;
           },
         ),
@@ -111,7 +127,7 @@ class AssetKeyApp extends StatelessWidget {
         title: 'AssetKey',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
-        home: const SplashScreen(),
+        home: const AuthGateRouter(),
       ),
     );
   }

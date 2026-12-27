@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/providers/auth_provider.dart';
-import 'package:assetkeyapp/screens/main_shell_screen.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 
-/// Screen 03: Technician Registration creating FirebaseAuth user + `users/{uid}` doc.
+/// Screen 03: Verified-Worker Registration creating a Firebase Auth account,
+/// sending a mandatory verification link, and creating the private `users/{uid}` doc.
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -47,10 +48,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
 
     if (!mounted || !ok) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(builder: (_) => const MainShellScreen()),
-      (route) => false,
-    );
+    // AuthGateRouter pops back to root and displays AccountGateScreen (Stage 1: Email Verification).
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
@@ -72,6 +71,40 @@ class _RegisterScreenState extends State<RegisterScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoftFill,
+                      borderRadius: AppDimensions.borderRadius,
+                      border: Border.all(
+                        color: AppColors.calibrationOrange.withValues(
+                          alpha: 0.3,
+                        ),
+                        width: AppDimensions.borderWidth,
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.verified_user_outlined,
+                          size: 18,
+                          color: AppColors.calibrationOrangeFill,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Verified workers only: after signup you must verify your email link and wait for Admin approval before accessing facility records.',
+                            style: AppTypography.body(
+                              fontSize: 12,
+                              color: AppColors.primaryText,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   if (auth.errorMessage != null) ...[
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -152,8 +185,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 prefixIcon: Icon(Icons.qr_code_2),
                               ),
                               validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
+                                final normalized =
+                                    value?.trim().toUpperCase() ?? '';
+                                if (normalized.isEmpty) {
                                   return 'Staff ID is required (e.g., TECH-104).';
+                                }
+                                if (!AppConfig.staffIdPattern.hasMatch(
+                                  normalized,
+                                )) {
+                                  return 'Use 2–32 chars (A-Z, 0-9, "-", "_").';
                                 }
                                 return null;
                               },

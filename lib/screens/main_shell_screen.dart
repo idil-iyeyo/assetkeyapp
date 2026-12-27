@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/models/equipment.dart';
+import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/providers/equipment_provider.dart';
 import 'package:assetkeyapp/screens/add_edit_equipment_screen.dart';
 import 'package:assetkeyapp/screens/dashboard_screen.dart';
@@ -82,21 +83,24 @@ class _MainShellScreenState extends State<MainShellScreen> {
       return;
     }
 
+    final canManage = context.read<AuthProvider>().canManageEquipment;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('NFC tag "$normalizedId" not found in registry.'),
-        action: SnackBarAction(
-          label: 'Register',
-          onPressed: () {
-            navigator.push(
-              MaterialPageRoute<void>(
-                builder: (_) => AddEditEquipmentScreen(
-                  prefilledAssetId: normalizedId,
-                ),
-              ),
-            );
-          },
-        ),
+        action: canManage
+            ? SnackBarAction(
+                label: 'Register',
+                onPressed: () {
+                  navigator.push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AddEditEquipmentScreen(
+                        prefilledAssetId: normalizedId,
+                      ),
+                    ),
+                  );
+                },
+              )
+            : null,
       ),
     );
   }

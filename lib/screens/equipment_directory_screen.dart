@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/models/equipment.dart';
+import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/providers/equipment_provider.dart';
 import 'package:assetkeyapp/screens/add_edit_equipment_screen.dart';
 import 'package:assetkeyapp/screens/equipment_details_screen.dart';
@@ -69,21 +70,24 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
       return;
     }
 
+    final canManage = context.read<AuthProvider>().canManageEquipment;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('ASSET "$normalized" NOT FOUND IN REGISTRY'),
-        action: SnackBarAction(
-          label: 'ADD ASSET',
-          textColor: AppColors.calibrationOrange,
-          onPressed: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    AddEditEquipmentScreen(prefilledAssetId: normalized),
-              ),
-            );
-          },
-        ),
+        action: canManage
+            ? SnackBarAction(
+                label: 'ADD ASSET',
+                textColor: AppColors.calibrationOrange,
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          AddEditEquipmentScreen(prefilledAssetId: normalized),
+                    ),
+                  );
+                },
+              )
+            : null,
       ),
     );
   }
@@ -395,17 +399,19 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const AddEditEquipmentScreen(),
-            ),
-          );
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('Add Asset'),
-      ),
+      floatingActionButton: context.watch<AuthProvider>().canManageEquipment
+          ? FloatingActionButton.extended(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AddEditEquipmentScreen(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('Add Asset'),
+            )
+          : null,
     );
   }
 }

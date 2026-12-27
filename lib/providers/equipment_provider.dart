@@ -1,32 +1,41 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/models/maintenance_log.dart';
+import 'package:assetkeyapp/models/org_member.dart';
 import 'package:assetkeyapp/services/firestore_service.dart';
 
-/// Live facility inventory, KPI counters, alerts, search/filter, and atomic logging state.
+/// Live tenant-scoped facility inventory, KPI counters, alerts, Facility
+/// Activity Feed, search/filter, and atomic maintenance logging state.
 class EquipmentProvider extends ChangeNotifier {
   EquipmentProvider({
     required FirestoreService firestoreService,
-    bool requireAuth = false,
+    String initialOrgId = AppConfig.defaultOrgId,
   }) : _firestoreService = firestoreService, // ignore: prefer_initializing_formals
-       _requireAuth = requireAuth { // ignore: prefer_initializing_formals
-    if (!_requireAuth) {
-      _subscribeToEquipment();
-    }
-  }
+       _activeOrgId = initialOrgId; // ignore: prefer_initializing_formals
 
   final FirestoreService _firestoreService;
-  final bool _requireAuth;
   StreamSubscription<List<Equipment>>? _equipmentSubscription;
+  StreamSubscription<List<MaintenanceLog>>? _activitySubscription;
+  String _activeOrgId;
   bool _isSubscribed = false;
+
+  String get activeOrgId => _activeOrgId;
 
   List<Equipment> _allEquipment = <Equipment>[];
   List<Equipment> get allEquipment => List.unmodifiable(_allEquipment);
 
-  bool _isLoading = true;
+  List<MaintenanceLog> _allActivityLogs = <MaintenanceLog>[];
+  List<MaintenanceLog> get allActivityLogs =>
+      List.unmodifiable(_allActivityLogs);
+
+  bool _isLoading = false;
   bool get isLoading => _isLoading;
+
+  bool _isActivityLoading = false;
+  bool get isActivityLoading => _isActivityLoading;
 
   bool _isMutating = false;
   bool get isMutating => _isMutating;
@@ -40,6 +49,15 @@ class EquipmentProvider extends ChangeNotifier {
   EquipmentStatus? _statusFilter;
   EquipmentStatus? get statusFilter => _statusFilter;
 
+  String _activitySearchQuery = '';
+  String get activitySearchQuery => _activitySearchQuery;
+
+  EquipmentStatus? _activityStatusFilter;
+  EquipmentStatus? get activityStatusFilter => _activityStatusFilter;
+
+  String? _activityTechnicianUidFilter;
+  String? get activityTechnicianUidFilter => _activityTechnicianUidFilter;
+
   int _activeTabIndex = 0;
   int get activeTabIndex => _activeTabIndex;
 
@@ -48,55 +66,87 @@ class EquipmentProvider extends ChangeNotifier {
 
   bool get isLocalFallbackMode => _firestoreService.isLocalFallbackMode;
 
-  void _subscribeToEquipment() {
-    _equipmentSubscription?.cancel();
+  void _subscribeToOrg(String orgId) {
+    _cancelSubscriptions();
+    _activeOrgId = orgId;
     _isSubscribed = true;
     _isLoading = true;
-    _equipmentSubscription = _firestoreService.watchAllEquipment().listen(
-      (items) {
-        _allEquipment = items;
-        _isLoading = false;
-        _errorMessage = null;
-        notifyListeners();
-      },
-      onError: (Object error) {
-        _isLoading = false;
-        _errorMessage = 'SYNC_ERROR: $error';
-        notifyListeners();
-      },
-    );
+    _isActivityLoading = true;
+
+    _equipmentSubscription = _firestoreService
+        .watchAllEquipment(orgId)
+        .listen(
+          (items) {
+            _allEquipment = items;
+            _isLoading = false;
+            _errorMessage = null;
+            notifyListeners();
+          },
+          onError: (Object error) {
+            _isLoading = false;
+            _errorMessage = 'SYNC_ERROR: $error';
+            notifyListeners();
+          },
+        );
+
+    _activitySubscription = _firestoreService
+        .watchFacilityActivityLogs(orgId, limit: 100)
+        .listen(
+          (logs) {
+            _allActivityLogs = logs;
+            _isActivityLoading = false;
+            notifyListeners();
+          },
+          onError: (Object error) {
+            _isActivityLoading = false;
+            _errorMessage = 'ACTIVITY_SYNC_ERROR: $error';
+            notifyListeners();
+          },
+        );
   }
 
-  /// Connects or tears down the live Firestore listener based on auth state.
-  void syncAuthState({required bool isAuthenticated}) {
-    if (!_requireAuth) {
-      if (!_isSubscribed) {
-        _subscribeToEquipment();
-      }
-      return;
-    }
-    if (isAuthenticated && !_isSubscribed) {
-      _subscribeToEquipment();
+  void _cancelSubscriptions() {
+    _equipmentSubscription?.cancel();
+    _equipmentSubscription = null;
+    _activitySubscription?.cancel();
+    _activitySubscription = null;
+    _isSubscribed = false;
+  }
+
+  /// Connects or immediately tears down tenant Firestore listeners based on
+  /// verified + admin-approved membership state.
+  void syncAuthState({required bool isApproved, required String orgId}) {
+    if (isApproved && (!_isSubscribed || _activeOrgId != orgId)) {
+      _subscribeToOrg(orgId);
       notifyListeners();
-    } else if (!isAuthenticated && _isSubscribed) {
-      _equipmentSubscription?.cancel();
-      _equipmentSubscription = null;
-      _isSubscribed = false;
+    } else if (!isApproved &&
+        (_isSubscribed ||
+            _allEquipment.isNotEmpty ||
+            _allActivityLogs.isNotEmpty)) {
+      _cancelSubscriptions();
       _allEquipment = <Equipment>[];
+      _allActivityLogs = <MaintenanceLog>[];
+      _searchQuery = '';
+      _statusFilter = null;
+      _activitySearchQuery = '';
+      _activityStatusFilter = null;
+      _activityTechnicianUidFilter = null;
+      _activeTabIndex = 0;
       _isLoading = false;
+      _isActivityLoading = false;
       _errorMessage = null;
       notifyListeners();
     }
   }
 
   void refreshSubscription() {
-    if (_requireAuth && !_isSubscribed) return;
-    _subscribeToEquipment();
+    if (!_isSubscribed) return;
+    _subscribeToOrg(_activeOrgId);
     notifyListeners();
   }
 
   // ---------------------------------------------------------------------------
-  // Live KPI Counters (Dashboard Screen 04)
+  // Live KPI Counters (Dashboard)
   // ---------------------------------------------------------------------------
 
   int get totalCount => _allEquipment.length;
@@ -126,7 +176,80 @@ class EquipmentProvider extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Equipment Directory Filtering & HID Lookup (Screen 05)
+  // Facility Activity Feed (Cross-User Maintenance Visibility)
+  // ---------------------------------------------------------------------------
+
+  List<MaintenanceLog> get recentActivityPreview =>
+      _allActivityLogs.length > 5
+      ? List.unmodifiable(_allActivityLogs.sublist(0, 5))
+      : List.unmodifiable(_allActivityLogs);
+
+  /// Distinct verified actors present in recent maintenance logs (for filter chips).
+  List<ActorSnapshot> get distinctActivityTechnicians {
+    final seen = <String, ActorSnapshot>{};
+    for (final log in _allActivityLogs) {
+      final key = log.performedByUid.isNotEmpty
+          ? log.performedByUid
+          : log.performedByStaffId;
+      seen.putIfAbsent(key, () => log.performedBy);
+    }
+    final list = seen.values.toList()
+      ..sort((a, b) => a.fullName.compareTo(b.fullName));
+    return list;
+  }
+
+  List<MaintenanceLog> get filteredActivityLogs {
+    final query = _activitySearchQuery.trim().toLowerCase();
+    return _allActivityLogs.where((log) {
+      if (_activityStatusFilter != null &&
+          log.newStatus != _activityStatusFilter) {
+        return false;
+      }
+      if (_activityTechnicianUidFilter != null &&
+          _activityTechnicianUidFilter!.isNotEmpty) {
+        final logKey = log.performedByUid.isNotEmpty
+            ? log.performedByUid
+            : log.performedByStaffId;
+        if (logKey != _activityTechnicianUidFilter) {
+          return false;
+        }
+      }
+      if (query.isEmpty) return true;
+      return log.assetId.toLowerCase().contains(query) ||
+          log.equipmentName.toLowerCase().contains(query) ||
+          log.performedByName.toLowerCase().contains(query) ||
+          log.performedByStaffId.toLowerCase().contains(query) ||
+          log.note.toLowerCase().contains(query);
+    }).toList();
+  }
+
+  void setActivitySearchQuery(String value) {
+    if (_activitySearchQuery == value) return;
+    _activitySearchQuery = value;
+    notifyListeners();
+  }
+
+  void setActivityStatusFilter(EquipmentStatus? status) {
+    if (_activityStatusFilter == status) return;
+    _activityStatusFilter = status;
+    notifyListeners();
+  }
+
+  void setActivityTechnicianUidFilter(String? uidOrStaffId) {
+    if (_activityTechnicianUidFilter == uidOrStaffId) return;
+    _activityTechnicianUidFilter = uidOrStaffId;
+    notifyListeners();
+  }
+
+  void clearActivityFilters() {
+    _activitySearchQuery = '';
+    _activityStatusFilter = null;
+    _activityTechnicianUidFilter = null;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Equipment Directory Filtering & HID Lookup
   // ---------------------------------------------------------------------------
 
   List<Equipment> get filteredEquipment {
@@ -138,7 +261,9 @@ class EquipmentProvider extends ChangeNotifier {
       if (query.isEmpty) return true;
       return item.assetId.toLowerCase().contains(query) ||
           item.name.toLowerCase().contains(query) ||
-          item.roomLocation.toLowerCase().contains(query);
+          item.roomLocation.toLowerCase().contains(query) ||
+          item.updatedByName.toLowerCase().contains(query) ||
+          item.updatedByStaffId.toLowerCase().contains(query);
     }).toList();
   }
 
@@ -193,34 +318,37 @@ class EquipmentProvider extends ChangeNotifier {
   }
 
   Future<bool> assetExists(String assetId) =>
-      _firestoreService.assetExists(assetId);
+      _firestoreService.assetExists(_activeOrgId, assetId);
 
   Stream<Equipment?> watchEquipment(String assetId) =>
-      _firestoreService.watchEquipmentById(assetId);
+      _firestoreService.watchEquipmentById(_activeOrgId, assetId);
 
   Stream<List<MaintenanceLog>> watchMaintenanceLogs(String assetId) =>
-      _firestoreService.watchMaintenanceLogs(assetId);
+      _firestoreService.watchMaintenanceLogs(_activeOrgId, assetId);
 
   // ---------------------------------------------------------------------------
-  // Mutations (Atomic WriteBatch)
+  // Mutations (Atomic WriteBatch with Verified Actor Snapshot)
   // ---------------------------------------------------------------------------
 
   Future<void> logInspection({
     required String assetId,
+    required String equipmentName,
     required EquipmentStatus previousStatus,
     required EquipmentStatus newStatus,
     required String note,
-    required String technicianName,
+    required ActorSnapshot actor,
   }) async {
     _isMutating = true;
     notifyListeners();
     try {
       await _firestoreService.logInspectionAtomic(
+        orgId: _activeOrgId,
         assetId: assetId,
+        equipmentName: equipmentName,
         previousStatus: previousStatus,
         newStatus: newStatus,
         note: note,
-        technicianName: technicianName,
+        actor: actor,
       );
     } finally {
       _isMutating = false;
@@ -233,7 +361,7 @@ class EquipmentProvider extends ChangeNotifier {
     required String name,
     required String roomLocation,
     required EquipmentStatus initialStatus,
-    required String technicianName,
+    required ActorSnapshot actor,
     String initialNote = '',
   }) async {
     _isMutating = true;
@@ -241,14 +369,21 @@ class EquipmentProvider extends ChangeNotifier {
     try {
       final equipment = Equipment(
         assetId: assetId,
+        orgId: _activeOrgId,
         name: name,
         roomLocation: roomLocation,
         status: initialStatus,
         lastInspectedAt: DateTime.now(),
-        updatedBy: technicianName,
+        updatedByUid: actor.uid,
+        updatedByName: actor.fullName,
+        updatedByStaffId: actor.staffId,
+        updatedByRole: actor.role,
+        createdByUid: actor.uid,
       );
       await _firestoreService.createEquipment(
+        orgId: _activeOrgId,
         equipment: equipment,
+        actor: actor,
         initialNote: initialNote,
       );
     } finally {
@@ -260,15 +395,52 @@ class EquipmentProvider extends ChangeNotifier {
   Future<void> updateEquipment({
     required Equipment updated,
     required EquipmentStatus previousStatus,
-    required String technicianName,
+    required ActorSnapshot actor,
+    String? note,
   }) async {
     _isMutating = true;
     notifyListeners();
     try {
       await _firestoreService.updateEquipmentMetadata(
+        orgId: _activeOrgId,
         updated: updated,
         previousStatus: previousStatus,
-        technicianName: technicianName,
+        actor: actor,
+        note: note,
+      );
+    } finally {
+      _isMutating = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> setEquipmentArchived({
+    required String assetId,
+    required bool archived,
+    required ActorSnapshot actor,
+  }) async {
+    _isMutating = true;
+    notifyListeners();
+    try {
+      await _firestoreService.setEquipmentArchived(
+        orgId: _activeOrgId,
+        assetId: assetId,
+        archived: archived,
+        actor: actor,
+      );
+    } finally {
+      _isMutating = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> seedSampleLabData({required ActorSnapshot adminActor}) async {
+    _isMutating = true;
+    notifyListeners();
+    try {
+      await _firestoreService.seedSampleLabData(
+        orgId: _activeOrgId,
+        adminActor: adminActor,
       );
     } finally {
       _isMutating = false;
@@ -278,7 +450,7 @@ class EquipmentProvider extends ChangeNotifier {
 
   @override
   void dispose() {
-    _equipmentSubscription?.cancel();
+    _cancelSubscriptions();
     super.dispose();
   }
 }

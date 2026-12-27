@@ -1,0 +1,802 @@
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'package:assetkeyapp/config/app_config.dart';
+import 'package:assetkeyapp/models/org_member.dart';
+import 'package:assetkeyapp/providers/admin_members_provider.dart';
+import 'package:assetkeyapp/providers/auth_provider.dart';
+import 'package:assetkeyapp/theme/app_theme.dart';
+import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
+
+enum _MemberSegment { pending, active, inactive }
+
+/// Admin-only Team & Registration Approval console enforcing the 2-stage
+/// verified-worker onboarding flow, role assignment, and live revocation.
+class AdminMembersScreen extends StatefulWidget {
+  const AdminMembersScreen({super.key});
+
+  @override
+  State<AdminMembersScreen> createState() => _AdminMembersScreenState();
+}
+
+class _AdminMembersScreenState extends State<AdminMembersScreen> {
+  static final DateFormat _timestampFormat = DateFormat('yyyy-MM-dd HH:mm');
+  _MemberSegment _segment = _MemberSegment.pending;
+
+  Future<void> _showRoleAndApproveDialog({
+    required OrgMember target,
+    required OrgMember adminActor,
+    required String title,
+    required String confirmLabel,
+    required MemberRole initialRole,
+    required Future<bool> Function(MemberRole role) onConfirm,
+  }) async {
+    var selectedRole = initialRole;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: Text(title, style: AppTypography.heading(fontSize: 18)),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '${target.fullName} (${target.staffId})',
+                      style: AppTypography.label(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      target.email,
+                      style: AppTypography.mono(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.secondaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'ASSIGN ROLE',
+                        style: AppTypography.sectionHeader(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ...MemberRole.values.map((role) {
+                      final isSelected = selectedRole == role;
+                      final desc = switch (role) {
+                        MemberRole.technician =>
+                          'Inspect equipment, log maintenance, and manage assets',
+                        MemberRole.viewer =>
+                          'Read-only access to equipment and maintenance logs',
+                        MemberRole.admin =>
+                          'Full access including approving/suspending workers',
+                      };
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Semantics(
+                          inMutuallyExclusiveGroup: true,
+                          checked: isSelected,
+                          button: true,
+                          child: Material(
+                            color: isSelected
+                                ? AppColors.subtleSurface
+                                : AppColors.cardSurface,
+                            borderRadius: AppDimensions.borderRadius,
+                            child: InkWell(
+                              borderRadius: AppDimensions.borderRadius,
+                              onTap: () =>
+                                  setDialogState(() => selectedRole = role),
+                              child: Container(
+                                constraints: const BoxConstraints(
+                                  minHeight: AppDimensions.minIconTarget,
+                                ),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  borderRadius: AppDimensions.borderRadius,
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? AppColors.primarySlate
+                                        : AppColors.hairlineBorder,
+                                    width: isSelected ? 1.5 : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      isSelected
+                                          ? Icons.radio_button_checked
+                                          : Icons.radio_button_unchecked,
+                                      size: 20,
+                                      color: isSelected
+                                          ? AppColors.primarySlate
+                                          : AppColors.secondaryText,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          RoleBadge(role: role, compact: true),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            desc,
+                                            style: AppTypography.body(
+                                              fontSize: 12,
+                                              color: AppColors.secondaryText,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: Text(confirmLabel),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+    final ok = await onConfirm(selectedRole);
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${target.staffId} -> ${selectedRole.label.toUpperCase()} (APPROVED)',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showReasonDialog({
+    required OrgMember target,
+    required String title,
+    required String description,
+    required String confirmLabel,
+    required Future<bool> Function(String? reason) onConfirm,
+  }) async {
+    final result = await showDialog<({bool confirmed, String reason})>(
+      context: context,
+      builder: (_) => _ReasonDialog(
+        title: title,
+        description: description,
+        confirmLabel: confirmLabel,
+      ),
+    );
+
+    if (result == null || !result.confirmed || !mounted) return;
+    final cleanReason = result.reason.trim();
+    final ok = await onConfirm(cleanReason.isEmpty ? null : cleanReason);
+    if (!mounted || !ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('UPDATED // ${target.staffId}')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final adminActor = auth.currentMembership;
+    final membersProvider = context.watch<AdminMembersProvider>();
+
+    if (!auth.isAdmin || adminActor == null) {
+      return Scaffold(
+        backgroundColor: AppColors.appBackground,
+        appBar: AppBar(title: const Text('Team & Approvals')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'ADMIN_REQUIRED: Only approved organization administrators can manage team access.',
+              textAlign: TextAlign.center,
+              style: AppTypography.mono(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.brokenText,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final pending = membersProvider.pendingMembers;
+    final active = membersProvider.approvedMembers;
+    final inactive = membersProvider.inactiveMembers;
+
+    final displayed = switch (_segment) {
+      _MemberSegment.pending => pending,
+      _MemberSegment.active => active,
+      _MemberSegment.inactive => inactive,
+    };
+
+    return Scaffold(
+      backgroundColor: AppColors.appBackground,
+      appBar: AppBar(
+        title: const Text('Team & Approvals'),
+      ),
+      body: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            decoration: const BoxDecoration(
+              color: AppColors.cardSurface,
+              border: Border(
+                bottom: BorderSide(
+                  color: AppColors.hairlineBorder,
+                  width: AppDimensions.borderWidth,
+                ),
+              ),
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _SegmentChip(
+                        label: 'Pending (${pending.length})',
+                        selected: _segment == _MemberSegment.pending,
+                        onTap: () =>
+                            setState(() => _segment = _MemberSegment.pending),
+                      ),
+                      const SizedBox(width: 8),
+                      _SegmentChip(
+                        label: 'Active (${active.length})',
+                        selected: _segment == _MemberSegment.active,
+                        onTap: () =>
+                            setState(() => _segment = _MemberSegment.active),
+                      ),
+                      const SizedBox(width: 8),
+                      _SegmentChip(
+                        label: 'Inactive (${inactive.length})',
+                        selected: _segment == _MemberSegment.inactive,
+                        onTap: () =>
+                            setState(() => _segment = _MemberSegment.inactive),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (membersProvider.errorMessage != null)
+            Semantics(
+              container: true,
+              liveRegion: true,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                color: AppColors.brokenFill,
+                child: Text(
+                  membersProvider.errorMessage!,
+                  style: AppTypography.mono(
+                    fontSize: 12,
+                    color: AppColors.brokenText,
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            child: membersProvider.isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      color: AppColors.primarySlate,
+                    ),
+                  )
+                : displayed.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: AppColors.cardSurface,
+                          borderRadius: AppDimensions.borderRadius,
+                          border: Border.all(
+                            color: AppColors.hairlineBorder,
+                            width: AppDimensions.borderWidth,
+                          ),
+                        ),
+                        child: Text(
+                          switch (_segment) {
+                            _MemberSegment.pending =>
+                              'NO PENDING REGISTRATION REQUESTS',
+                            _MemberSegment.active => 'NO ACTIVE STAFF FOUND',
+                            _MemberSegment.inactive =>
+                              'NO REJECTED OR SUSPENDED ACCOUNTS',
+                          },
+                          textAlign: TextAlign.center,
+                          style: AppTypography.mono(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.secondaryText,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: ListView.separated(
+                        padding: const EdgeInsets.all(16),
+                        itemCount: displayed.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final member = displayed[index];
+                          final isSelf = member.uid == adminActor.uid;
+
+                          return _MemberCard(
+                            member: member,
+                            isSelf: isSelf,
+                            isMutating: membersProvider.isMutating,
+                            timestampText: _timestampFormat.format(
+                              member.requestedAt,
+                            ),
+                            onApprove: () => _showRoleAndApproveDialog(
+                              target: member,
+                              adminActor: adminActor,
+                              title: 'Approve Worker',
+                              confirmLabel: 'Approve',
+                              initialRole: MemberRole.technician,
+                              onConfirm: (role) => membersProvider.approveMember(
+                                targetUid: member.uid,
+                                role: role,
+                                adminActor: adminActor,
+                              ),
+                            ),
+                            onReject: () => _showReasonDialog(
+                              target: member,
+                              title: 'Reject Registration?',
+                              description:
+                                  '${member.fullName} (${member.staffId}) will not be granted access to facility records.',
+                              confirmLabel: 'Reject',
+                              onConfirm: (reason) =>
+                                  membersProvider.rejectMember(
+                                    targetUid: member.uid,
+                                    adminActor: adminActor,
+                                    reason: reason,
+                                  ),
+                            ),
+                            onChangeRole: () => _showRoleAndApproveDialog(
+                              target: member,
+                              adminActor: adminActor,
+                              title: 'Change Staff Role',
+                              confirmLabel: 'Save Role',
+                              initialRole: member.role,
+                              onConfirm: (role) =>
+                                  membersProvider.updateMemberRole(
+                                    targetUid: member.uid,
+                                    role: role,
+                                    adminActor: adminActor,
+                                  ),
+                            ),
+                            onSuspend: () => _showReasonDialog(
+                              target: member,
+                              title: 'Suspend Access?',
+                              description:
+                                  '${member.fullName} (${member.staffId}) will immediately lose access to facility equipment and logs.',
+                              confirmLabel: 'Suspend',
+                              onConfirm: (reason) =>
+                                  membersProvider.suspendMember(
+                                    targetUid: member.uid,
+                                    currentRole: member.role,
+                                    adminActor: adminActor,
+                                    reason: reason,
+                                  ),
+                            ),
+                            onReactivate: () => _showRoleAndApproveDialog(
+                              target: member,
+                              adminActor: adminActor,
+                              title: 'Reactivate Account',
+                              confirmLabel: 'Reactivate',
+                              initialRole: member.role,
+                              onConfirm: (role) =>
+                                  membersProvider.reactivateMember(
+                                    targetUid: member.uid,
+                                    role: role,
+                                    adminActor: adminActor,
+                                  ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SegmentChip extends StatelessWidget {
+  const _SegmentChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? AppColors.primarySlate : AppColors.subtleSurface,
+        borderRadius: AppDimensions.borderRadius,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: AppDimensions.borderRadius,
+          child: Container(
+            constraints: const BoxConstraints(
+              minWidth: AppDimensions.minIconTarget,
+              minHeight: AppDimensions.minIconTarget,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: AppDimensions.borderRadius,
+              border: Border.all(
+                color: selected
+                    ? AppColors.primarySlate
+                    : AppColors.hairlineBorder,
+                width: AppDimensions.borderWidth,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: AppTypography.label(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? AppColors.cardSurface : AppColors.primaryText,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MemberCard extends StatelessWidget {
+  const _MemberCard({
+    required this.member,
+    required this.isSelf,
+    required this.isMutating,
+    required this.timestampText,
+    required this.onApprove,
+    required this.onReject,
+    required this.onChangeRole,
+    required this.onSuspend,
+    required this.onReactivate,
+  });
+
+  final OrgMember member;
+  final bool isSelf;
+  final bool isMutating;
+  final String timestampText;
+  final VoidCallback onApprove;
+  final VoidCallback onReject;
+  final VoidCallback onChangeRole;
+  final VoidCallback onSuspend;
+  final VoidCallback onReactivate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.cardSurface,
+        borderRadius: AppDimensions.borderRadius,
+        border: Border.all(
+          color: AppColors.hairlineBorder,
+          width: AppDimensions.borderWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.subtleSurface,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  member.staffId,
+                  style: AppTypography.mono(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primarySlate,
+                  ),
+                ),
+              ),
+              if (member.status == MembershipStatus.approved)
+                RoleBadge(role: member.role, compact: true)
+              else
+                _StatusPill(status: member.status),
+              if (isSelf)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.subtleSurface,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.hairlineBorder),
+                  ),
+                  child: Text(
+                    'CURRENT ADMIN',
+                    style: AppTypography.mono(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.secondaryText,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            member.fullName,
+            style: AppTypography.heading(fontSize: 17),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            member.email,
+            style: AppTypography.mono(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Requested $timestampText'
+            '${member.reviewedByName != null ? ' · Reviewed by ${member.reviewedByName}' : ''}',
+            style: AppTypography.mono(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          if (member.statusReason != null &&
+              member.statusReason!.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.brokenFill,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                'Reason: ${member.statusReason}',
+                style: AppTypography.body(
+                  fontSize: 12,
+                  color: AppColors.brokenText,
+                ),
+              ),
+            ),
+          ],
+          if (!isSelf) ...[
+            const SizedBox(height: 12),
+            const Divider(),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (member.status == MembershipStatus.pending) ...[
+                  ElevatedButton.icon(
+                    onPressed: isMutating ? null : onApprove,
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(120, AppDimensions.minIconTarget),
+                    ),
+                    icon: const Icon(Icons.check, size: 18),
+                    label: const Text('Approve'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: isMutating ? null : onReject,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(110, AppDimensions.minIconTarget),
+                      foregroundColor: AppColors.brokenText,
+                      side: BorderSide(
+                        color: AppColors.brokenText.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    icon: const Icon(Icons.close, size: 18),
+                    label: const Text('Reject'),
+                  ),
+                ] else if (member.status == MembershipStatus.approved) ...[
+                  OutlinedButton.icon(
+                    onPressed: isMutating ? null : onChangeRole,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(130, AppDimensions.minIconTarget),
+                    ),
+                    icon: const Icon(Icons.badge_outlined, size: 18),
+                    label: const Text('Change Role'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: isMutating ? null : onSuspend,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(120, AppDimensions.minIconTarget),
+                      foregroundColor: AppColors.brokenText,
+                      side: BorderSide(
+                        color: AppColors.brokenText.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    icon: const Icon(Icons.block, size: 18),
+                    label: const Text('Suspend'),
+                  ),
+                ] else ...[
+                  ElevatedButton.icon(
+                    onPressed: isMutating ? null : onReactivate,
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(140, AppDimensions.minIconTarget),
+                    ),
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('Reactivate'),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.status});
+
+  final MembershipStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color fill, Color text) = switch (status) {
+      MembershipStatus.pending => (
+        AppColors.needsServiceFill,
+        AppColors.needsServiceText,
+      ),
+      MembershipStatus.approved => (
+        AppColors.workingFill,
+        AppColors.workingText,
+      ),
+      MembershipStatus.rejected ||
+      MembershipStatus.suspended => (
+        AppColors.brokenFill,
+        AppColors.brokenText,
+      ),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: text.withValues(alpha: 0.25)),
+      ),
+      child: Text(
+        status.value.toUpperCase(),
+        style: AppTypography.mono(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: text,
+        ),
+      ),
+    );
+  }
+}
+
+class _ReasonDialog extends StatefulWidget {
+  const _ReasonDialog({
+    required this.title,
+    required this.description,
+    required this.confirmLabel,
+  });
+
+  final String title;
+  final String description;
+  final String confirmLabel;
+
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title, style: AppTypography.heading(fontSize: 18)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.description,
+              style: AppTypography.body(color: AppColors.secondaryText),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              maxLength: AppConfig.maxStatusReasonLength,
+              maxLines: 3,
+              style: AppTypography.body(fontSize: 14),
+              decoration: const InputDecoration(
+                labelText: 'Reason (Optional)',
+                hintText: 'Add context shown to the worker...',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () =>
+              Navigator.of(context).pop((confirmed: false, reason: '')),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: AppColors.brokenText),
+          onPressed: () => Navigator.of(
+            context,
+          ).pop((confirmed: true, reason: _controller.text)),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}

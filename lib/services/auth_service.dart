@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
 import 'package:assetkeyapp/services/firestore_service.dart';
 
@@ -13,41 +14,118 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
-/// Manages FirebaseAuth and `users/{uid}` profile creation, with a clean
-/// local fallback account (`tech104@facility.local` / `assetkey123`) when
-/// Firebase configuration files are not yet attached.
+/// Authenticated session snapshot carrying Firebase email-verification state
+/// and the user's private `users/{uid}` profile.
+class AuthSession {
+  const AuthSession({
+    required this.uid,
+    required this.email,
+    required this.emailVerified,
+    required this.profile,
+    required this.activeOrgId,
+  });
+
+  final String uid;
+  final String email;
+  final bool emailVerified;
+  final AppUser profile;
+  final String activeOrgId;
+}
+
+/// Manages Firebase Auth (Email/Password + mandatory Email Verification link)
+/// and private `users/{uid}` profiles, with local sandbox accounts for dev/tests.
 class AuthService {
   AuthService({
     required FirestoreService firestoreService,
     bool useLocalFallback = false,
   }) : _firestoreService = firestoreService, // ignore: prefer_initializing_formals
        _useLocalFallback = useLocalFallback { // ignore: prefer_initializing_formals
-    _seedDefaultLocalCredential();
+    _seedDefaultLocalCredentials();
   }
 
   final FirestoreService _firestoreService;
   bool _useLocalFallback;
   bool get isLocalFallbackMode => _useLocalFallback;
 
-  final StreamController<AppUser?> _localAuthController =
-      StreamController<AppUser?>.broadcast();
-  final Map<String, ({String password, AppUser user})> _localAccounts =
-      <String, ({String password, AppUser user})>{};
-  AppUser? _currentLocalUser;
+  final StreamController<AuthSession?> _localAuthController =
+      StreamController<AuthSession?>.broadcast();
+  final Map<String, _LocalCredentialRecord> _localAccounts =
+      <String, _LocalCredentialRecord>{};
+  AuthSession? _currentLocalSession;
 
-  void _seedDefaultLocalCredential() {
-    const email = 'tech104@facility.local';
-    _localAccounts[email] = (
-      password: 'assetkey123',
-      user: AppUser(
-        uid: 'local-tech-104',
-        fullName: 'Facility Duty Technician',
-        staffId: 'TECH-104',
-        email: email,
-        role: 'technician',
-        createdAt: DateTime(2026, 1, 15, 8, 0),
+  void _seedDefaultLocalCredentials() {
+    const orgId = AppConfig.defaultOrgId;
+    const seeds = <({
+      String uid,
+      String email,
+      String fullName,
+      String staffId,
+      bool emailVerified,
+      int month,
+      int day,
+    })>[
+      (
+        uid: 'local-admin-001',
+        email: 'admin@facility.local',
+        fullName: 'Dr. Maya Lin',
+        staffId: 'ADMIN-001',
+        emailVerified: true,
+        month: 1,
+        day: 5,
       ),
-    );
+      (
+        uid: 'local-tech-104',
+        email: 'tech104@facility.local',
+        fullName: 'Ali Rahman',
+        staffId: 'TECH-104',
+        emailVerified: true,
+        month: 1,
+        day: 15,
+      ),
+      (
+        uid: 'local-tech-208',
+        email: 'tech208@facility.local',
+        fullName: 'Siti Nurhaliza',
+        staffId: 'TECH-208',
+        emailVerified: true,
+        month: 1,
+        day: 20,
+      ),
+      (
+        uid: 'local-viewer-001',
+        email: 'viewer@facility.local',
+        fullName: 'Hana Tan',
+        staffId: 'AUD-001',
+        emailVerified: true,
+        month: 2,
+        day: 1,
+      ),
+      (
+        uid: 'local-tech-310',
+        email: 'newtech@facility.local',
+        fullName: 'Rizal Hakim',
+        staffId: 'TECH-310',
+        emailVerified: true,
+        month: 2,
+        day: 10,
+      ),
+    ];
+
+    for (final seed in seeds) {
+      _localAccounts[seed.email] = _LocalCredentialRecord(
+        password: 'assetkey123',
+        emailVerified: seed.emailVerified,
+        user: AppUser(
+          uid: seed.uid,
+          fullName: seed.fullName,
+          staffId: seed.staffId,
+          email: seed.email,
+          activeOrgId: orgId,
+          orgIds: const <String>[orgId],
+          createdAt: DateTime(2026, seed.month, seed.day, 8, 0),
+        ),
+      );
+    }
   }
 
   void setLocalFallbackMode(bool enabled) {
@@ -55,46 +133,69 @@ class AuthService {
     _useLocalFallback = enabled;
     _firestoreService.setLocalFallbackMode(enabled);
     if (!enabled) {
-      _currentLocalUser = null;
+      _currentLocalSession = null;
     }
-    _localAuthController.add(_currentLocalUser);
+    _localAuthController.add(_currentLocalSession);
   }
 
-  /// Emits the authenticated [AppUser] (or `null` when signed out).
-  Stream<AppUser?> authStateChanges() {
+  AuthSession _buildLocalSession(_LocalCredentialRecord record) {
+    return AuthSession(
+      uid: record.user.uid,
+      email: record.user.email,
+      emailVerified: record.emailVerified,
+      profile: record.user,
+      activeOrgId: record.user.activeOrgId,
+    );
+  }
+
+  Future<AppUser> _ensureCloudProfile(User firebaseUser) async {
+    final existing = await _firestoreService.getUserProfile(firebaseUser.uid);
+    if (existing != null) return existing;
+
+    final created = AppUser(
+      uid: firebaseUser.uid,
+      fullName: firebaseUser.displayName?.trim().isNotEmpty == true
+          ? firebaseUser.displayName!.trim()
+          : 'Facility Worker',
+      staffId: 'PENDING',
+      email: (firebaseUser.email ?? '').trim().toLowerCase(),
+      activeOrgId: AppConfig.defaultOrgId,
+      orgIds: const <String>[AppConfig.defaultOrgId],
+      createdAt: DateTime.now(),
+    );
+    await _firestoreService.createUserProfile(created);
+    return created;
+  }
+
+  /// Emits the active [AuthSession] (or `null` when signed out). Uses
+  /// `userChanges()` in cloud mode so `reload()` / email verification propagates.
+  Stream<AuthSession?> sessionChanges() {
     if (_useLocalFallback) {
-      return Stream<AppUser?>.multi((controller) {
-        controller.add(_currentLocalUser);
-        final sub = _localAuthController.stream.listen((user) {
+      return Stream<AuthSession?>.multi((controller) {
+        controller.add(_currentLocalSession);
+        final sub = _localAuthController.stream.listen((session) {
           if (!controller.isClosed) {
-            controller.add(user);
+            controller.add(session);
           }
         });
         controller.onCancel = () => sub.cancel();
       });
     }
 
-    return FirebaseAuth.instance.authStateChanges().asyncMap((firebaseUser) async {
+    return FirebaseAuth.instance.userChanges().asyncMap((firebaseUser) async {
       if (firebaseUser == null) return null;
-      final profile = await _firestoreService.getUserProfile(firebaseUser.uid);
-      if (profile != null) return profile;
-
-      final fallbackProfile = AppUser(
+      final profile = await _ensureCloudProfile(firebaseUser);
+      return AuthSession(
         uid: firebaseUser.uid,
-        fullName: firebaseUser.displayName?.trim().isNotEmpty == true
-            ? firebaseUser.displayName!.trim()
-            : 'Facility Technician',
-        staffId: 'TECH-001',
-        email: firebaseUser.email ?? '',
-        role: 'technician',
-        createdAt: DateTime.now(),
+        email: (firebaseUser.email ?? profile.email).trim().toLowerCase(),
+        emailVerified: firebaseUser.emailVerified,
+        profile: profile,
+        activeOrgId: profile.activeOrgId,
       );
-      await _firestoreService.saveUserProfile(fallbackProfile);
-      return fallbackProfile;
     });
   }
 
-  Future<AppUser> signIn({
+  Future<AuthSession> signIn({
     required String email,
     required String password,
   }) async {
@@ -107,9 +208,10 @@ class AuthService {
           'AUTH_FAILED: Invalid email or password credential.',
         );
       }
-      _currentLocalUser = record.user;
-      _localAuthController.add(_currentLocalUser);
-      return record.user;
+      final session = _buildLocalSession(record);
+      _currentLocalSession = session;
+      _localAuthController.add(session);
+      return session;
     }
 
     try {
@@ -121,27 +223,31 @@ class AuthService {
       if (user == null) {
         throw const AuthException('AUTH_FAILED: Empty user session returned.');
       }
-      final profile = await _firestoreService.getUserProfile(user.uid);
-      if (profile != null) return profile;
-
-      final created = AppUser(
+      final profile = await _ensureCloudProfile(user);
+      if (user.emailVerified) {
+        await _firestoreService.submitPendingMembership(
+          orgId: profile.activeOrgId,
+          user: profile,
+          verifiedEmail: user.email ?? normalizedEmail,
+        );
+      }
+      return AuthSession(
         uid: user.uid,
-        fullName: user.displayName?.trim().isNotEmpty == true
-            ? user.displayName!.trim()
-            : 'Facility Technician',
-        staffId: 'TECH-001',
-        email: user.email ?? normalizedEmail,
-        role: 'technician',
-        createdAt: DateTime.now(),
+        email: (user.email ?? normalizedEmail).trim().toLowerCase(),
+        emailVerified: user.emailVerified,
+        profile: profile,
+        activeOrgId: profile.activeOrgId,
       );
-      await _firestoreService.saveUserProfile(created);
-      return created;
     } on FirebaseAuthException catch (e) {
       throw AuthException(_mapFirebaseAuthError(e));
     }
   }
 
-  Future<AppUser> register({
+  /// Stage 1 of the verified-worker onboarding flow:
+  /// Creates the Firebase Auth account, sends a verification email, and writes
+  /// ONLY the private `users/{uid}` profile. Organization membership is NOT
+  /// submitted until the email address is cryptographically verified.
+  Future<AuthSession> register({
     required String fullName,
     required String staffId,
     required String email,
@@ -150,6 +256,12 @@ class AuthService {
     final normalizedEmail = email.trim().toLowerCase();
     final normalizedStaffId = staffId.trim().toUpperCase();
     final cleanName = fullName.trim();
+
+    if (!AppConfig.staffIdPattern.hasMatch(normalizedStaffId)) {
+      throw const AuthException(
+        'AUTH_INPUT: Staff ID must be 2–32 chars (A-Z, 0-9, "-", "_").',
+      );
+    }
 
     if (_useLocalFallback) {
       if (_localAccounts.containsKey(normalizedEmail)) {
@@ -162,14 +274,21 @@ class AuthService {
         fullName: cleanName,
         staffId: normalizedStaffId,
         email: normalizedEmail,
-        role: 'technician',
+        activeOrgId: AppConfig.defaultOrgId,
+        orgIds: const <String>[AppConfig.defaultOrgId],
         createdAt: DateTime.now(),
       );
-      _localAccounts[normalizedEmail] = (password: password, user: newUser);
-      await _firestoreService.saveUserProfile(newUser);
-      _currentLocalUser = newUser;
-      _localAuthController.add(newUser);
-      return newUser;
+      final record = _LocalCredentialRecord(
+        password: password,
+        emailVerified: false,
+        user: newUser,
+      );
+      _localAccounts[normalizedEmail] = record;
+      await _firestoreService.createUserProfile(newUser);
+      final session = _buildLocalSession(record);
+      _currentLocalSession = session;
+      _localAuthController.add(session);
+      return session;
     }
 
     try {
@@ -189,19 +308,112 @@ class AuthService {
         fullName: cleanName,
         staffId: normalizedStaffId,
         email: normalizedEmail,
-        role: 'technician',
+        activeOrgId: AppConfig.defaultOrgId,
+        orgIds: const <String>[AppConfig.defaultOrgId],
         createdAt: DateTime.now(),
       );
-      await _firestoreService.saveUserProfile(appUser);
-      return appUser;
+      await _firestoreService.createUserProfile(appUser);
+      await firebaseUser.sendEmailVerification();
+
+      return AuthSession(
+        uid: firebaseUser.uid,
+        email: normalizedEmail,
+        emailVerified: firebaseUser.emailVerified,
+        profile: appUser,
+        activeOrgId: appUser.activeOrgId,
+      );
     } on FirebaseAuthException catch (e) {
       throw AuthException(_mapFirebaseAuthError(e));
     }
   }
 
+  /// Reloads the Firebase user and forces an ID token refresh so
+  /// `request.auth.token.email_verified` updates immediately in Firestore Rules.
+  /// When verified, idempotently creates the pending org membership request.
+  Future<AuthSession?> refreshEmailVerificationAndSubmitMembership() async {
+    if (_useLocalFallback) {
+      final current = _currentLocalSession;
+      if (current == null) return null;
+      if (current.emailVerified) {
+        await _firestoreService.submitPendingMembership(
+          orgId: current.activeOrgId,
+          user: current.profile,
+          verifiedEmail: current.email,
+        );
+      }
+      return current;
+    }
+
+    final firebaseUser = FirebaseAuth.instance.currentUser;
+    if (firebaseUser == null) return null;
+
+    try {
+      await firebaseUser.reload();
+      await firebaseUser.getIdToken(true);
+      final refreshed = FirebaseAuth.instance.currentUser;
+      if (refreshed == null) return null;
+
+      final profile = await _ensureCloudProfile(refreshed);
+      if (refreshed.emailVerified) {
+        await _firestoreService.submitPendingMembership(
+          orgId: profile.activeOrgId,
+          user: profile,
+          verifiedEmail: refreshed.email ?? profile.email,
+        );
+      }
+
+      return AuthSession(
+        uid: refreshed.uid,
+        email: (refreshed.email ?? profile.email).trim().toLowerCase(),
+        emailVerified: refreshed.emailVerified,
+        profile: profile,
+        activeOrgId: profile.activeOrgId,
+      );
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_mapFirebaseAuthError(e));
+    }
+  }
+
+  Future<void> resendVerificationEmail() async {
+    if (_useLocalFallback) {
+      return;
+    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw const AuthException('AUTH_REQUIRED: No active user session.');
+    }
+    try {
+      await user.sendEmailVerification();
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_mapFirebaseAuthError(e));
+    }
+  }
+
+  /// Sandbox-only helper for testing Stage 1 -> Stage 2 without SMTP mail.
+  /// Strictly a no-op outside local fallback mode.
+  Future<AuthSession?> simulateSandboxEmailVerification() async {
+    if (!_useLocalFallback) return null;
+    final current = _currentLocalSession;
+    if (current == null) return null;
+    final record = _localAccounts[current.email];
+    if (record == null) return null;
+
+    record.emailVerified = true;
+    final updated = _buildLocalSession(record);
+    _currentLocalSession = updated;
+
+    await _firestoreService.submitPendingMembership(
+      orgId: updated.activeOrgId,
+      user: updated.profile,
+      verifiedEmail: updated.email,
+    );
+    _localAuthController.add(updated);
+    return updated;
+  }
+
   Future<void> signOut() async {
     if (_useLocalFallback) {
-      _currentLocalUser = null;
+      _currentLocalSession = null;
       _localAuthController.add(null);
       return;
     }
@@ -228,4 +440,16 @@ class AuthService {
   void dispose() {
     _localAuthController.close();
   }
+}
+
+class _LocalCredentialRecord {
+  _LocalCredentialRecord({
+    required this.password,
+    required this.emailVerified,
+    required this.user,
+  });
+
+  final String password;
+  bool emailVerified;
+  final AppUser user;
 }

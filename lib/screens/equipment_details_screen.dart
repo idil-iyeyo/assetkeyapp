@@ -4,13 +4,15 @@ import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/models/maintenance_log.dart';
+import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/providers/equipment_provider.dart';
 import 'package:assetkeyapp/screens/add_edit_equipment_screen.dart';
 import 'package:assetkeyapp/screens/update_status_screen.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
+import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
 import 'package:assetkeyapp/widgets/status_badge.dart';
 
-/// Screen 07: Equipment Details & Chronological Maintenance Logbook.
+/// Screen 07: Equipment Details & Chronological Immutable Maintenance Logbook.
 class EquipmentDetailsScreen extends StatelessWidget {
   const EquipmentDetailsScreen({
     super.key,
@@ -21,8 +23,72 @@ class EquipmentDetailsScreen extends StatelessWidget {
 
   static final DateFormat _timestampFormat = DateFormat('yyyy-MM-dd HH:mm');
 
+  Future<void> _confirmArchive(
+    BuildContext context,
+    Equipment equipment,
+  ) async {
+    final auth = context.read<AuthProvider>();
+    final actor = auth.currentActor;
+    if (!auth.canArchiveEquipment || actor == null) return;
+
+    final nextArchived = !equipment.isArchived;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(
+            nextArchived ? 'Archive Equipment?' : 'Restore Equipment?',
+            style: AppTypography.heading(fontSize: 18),
+          ),
+          content: Text(
+            nextArchived
+                ? '${equipment.assetId} will be hidden from the active directory while preserving all audit logs.'
+                : '${equipment.assetId} will return to the active equipment directory.',
+            style: AppTypography.body(color: AppColors.secondaryText),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: nextArchived
+                    ? AppColors.brokenText
+                    : AppColors.primarySlate,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(nextArchived ? 'Archive' : 'Restore'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !context.mounted) return;
+    await context.read<EquipmentProvider>().setEquipmentArchived(
+      assetId: equipment.assetId,
+      archived: nextArchived,
+      actor: actor,
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          nextArchived
+              ? 'ARCHIVED // ${equipment.assetId}'
+              : 'RESTORED // ${equipment.assetId}',
+        ),
+      ),
+    );
+    if (nextArchived) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
     final provider = context.read<EquipmentProvider>();
 
     return StreamBuilder<Equipment?>(
@@ -62,20 +128,22 @@ class EquipmentDetailsScreen extends StatelessWidget {
                           color: AppColors.brokenText,
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.of(context).pushReplacement(
-                            MaterialPageRoute<void>(
-                              builder: (_) => AddEditEquipmentScreen(
-                                prefilledAssetId: assetId,
+                      if (auth.canManageEquipment) ...[
+                        const SizedBox(height: 16),
+                        ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).pushReplacement(
+                              MaterialPageRoute<void>(
+                                builder: (_) => AddEditEquipmentScreen(
+                                  prefilledAssetId: assetId,
+                                ),
                               ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.add_box_outlined),
-                        label: Text('Register Asset $assetId'),
-                      ),
+                            );
+                          },
+                          icon: const Icon(Icons.add_box_outlined),
+                          label: Text('Register Asset $assetId'),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -96,18 +164,32 @@ class EquipmentDetailsScreen extends StatelessWidget {
               ),
             ),
             actions: [
-              IconButton(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          AddEditEquipmentScreen(existingEquipment: equipment),
-                    ),
-                  );
-                },
-                tooltip: 'Edit Equipment',
-                icon: const Icon(Icons.edit_outlined),
-              ),
+              if (auth.canManageEquipment)
+                IconButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AddEditEquipmentScreen(
+                          existingEquipment: equipment,
+                        ),
+                      ),
+                    );
+                  },
+                  tooltip: 'Edit Equipment',
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+              if (auth.canArchiveEquipment)
+                IconButton(
+                  onPressed: () => _confirmArchive(context, equipment),
+                  tooltip: equipment.isArchived
+                      ? 'Restore Equipment'
+                      : 'Archive Equipment',
+                  icon: Icon(
+                    equipment.isArchived
+                        ? Icons.unarchive_outlined
+                        : Icons.archive_outlined,
+                  ),
+                ),
             ],
           ),
           body: Center(
@@ -116,103 +198,127 @@ class EquipmentDetailsScreen extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-              _EquipmentHeaderCard(
-                equipment: equipment,
-                timestampText: _timestampFormat.format(
-                  equipment.lastInspectedAt,
-                ),
-              ),
-              const SizedBox(height: 14),
-              ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => UpdateStatusScreen(equipment: equipment),
+                  _EquipmentHeaderCard(
+                    equipment: equipment,
+                    timestampText: _timestampFormat.format(
+                      equipment.lastInspectedAt,
                     ),
-                  );
-                },
-                icon: const Icon(Icons.assignment_turned_in_outlined),
-                label: const Text('Update Status / Log Issue'),
-              ),
-              const SizedBox(height: 22),
-              StreamBuilder<List<MaintenanceLog>>(
-                stream: provider.watchMaintenanceLogs(equipment.assetId),
-                builder: (context, logSnapshot) {
-                  final logs = logSnapshot.data ?? const <MaintenanceLog>[];
-                  final entryWord = logs.length == 1 ? 'ENTRY' : 'ENTRIES';
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'MAINTENANCE HISTORY',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.sectionHeader(),
-                            ),
+                  ),
+                  if (auth.canLogMaintenance) ...[
+                    const SizedBox(height: 14),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                UpdateStatusScreen(equipment: equipment),
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '${logs.length} $entryWord',
-                            style: AppTypography.mono(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.secondaryText,
-                            ),
-                          ),
-                        ],
+                        );
+                      },
+                      icon: const Icon(Icons.assignment_turned_in_outlined),
+                      label: const Text('Update Status / Log Issue'),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.subtleSurface,
+                        borderRadius: AppDimensions.borderRadius,
+                        border: Border.all(
+                          color: AppColors.hairlineBorder,
+                          width: AppDimensions.borderWidth,
+                        ),
                       ),
-                      const SizedBox(height: 10),
-                      if (logSnapshot.connectionState ==
-                              ConnectionState.waiting &&
-                          !logSnapshot.hasData)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 24),
-                          child: Center(
-                            child: CircularProgressIndicator(
-                              color: AppColors.primarySlate,
-                            ),
+                      child: Text(
+                        'READ-ONLY ACCESS // VIEWER ROLE',
+                        style: AppTypography.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 22),
+                  StreamBuilder<List<MaintenanceLog>>(
+                    stream: provider.watchMaintenanceLogs(equipment.assetId),
+                    builder: (context, logSnapshot) {
+                      final logs = logSnapshot.data ?? const <MaintenanceLog>[];
+                      final entryWord = logs.length == 1 ? 'ENTRY' : 'ENTRIES';
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'MAINTENANCE HISTORY',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.sectionHeader(),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${logs.length} $entryWord',
+                                style: AppTypography.mono(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.secondaryText,
+                                ),
+                              ),
+                            ],
                           ),
-                        )
-                      else if (logs.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: AppColors.cardSurface,
-                            borderRadius: AppDimensions.borderRadius,
-                            border: Border.all(
-                              color: AppColors.hairlineBorder,
-                              width: AppDimensions.borderWidth,
-                            ),
-                          ),
-                          child: Text(
-                            'NO MAINTENANCE LOGS RECORDED',
-                            style: AppTypography.mono(
-                              fontSize: 12,
-                              color: AppColors.secondaryText,
-                            ),
-                          ),
-                        )
-                      else
-                        ...logs.map(
-                          (log) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _MaintenanceLogTile(
-                              log: log,
-                              timestampText: _timestampFormat.format(
-                                log.createdAt,
+                          const SizedBox(height: 10),
+                          if (logSnapshot.connectionState ==
+                                  ConnectionState.waiting &&
+                              !logSnapshot.hasData)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 24),
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  color: AppColors.primarySlate,
+                                ),
+                              ),
+                            )
+                          else if (logs.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: AppColors.cardSurface,
+                                borderRadius: AppDimensions.borderRadius,
+                                border: Border.all(
+                                  color: AppColors.hairlineBorder,
+                                  width: AppDimensions.borderWidth,
+                                ),
+                              ),
+                              child: Text(
+                                'NO MAINTENANCE LOGS RECORDED',
+                                style: AppTypography.mono(
+                                  fontSize: 12,
+                                  color: AppColors.secondaryText,
+                                ),
+                              ),
+                            )
+                          else
+                            ...logs.map(
+                              (log) => Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: _MaintenanceLogTile(
+                                  log: log,
+                                  timestampText: _timestampFormat.format(
+                                    log.createdAt,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ],
+                        ],
+                      );
+                    },
+                  ),
+                ],
               ),
             ),
           ),
@@ -294,12 +400,17 @@ class _EquipmentHeaderCard extends StatelessWidget {
             value: timestampText,
             isMonospace: true,
           ),
-          const SizedBox(height: 8),
-          _MetadataRow(
-            label: 'UPDATED BY',
-            value: equipment.updatedBy,
-            isMonospace: true,
+          const SizedBox(height: 10),
+          Text(
+            'UPDATED BY',
+            style: AppTypography.mono(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppColors.secondaryText,
+            ),
           ),
+          const SizedBox(height: 4),
+          ActorAttributionBadge(actor: equipment.lastUpdatedBy),
         ],
       ),
     );
@@ -392,32 +503,35 @@ class _MaintenanceLogTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Flexible(
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.accentSoftFill,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
                             child: Text(
-                              timestampText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              log.actionType.badgeLabel,
                               style: AppTypography.mono(
-                                fontSize: 12,
+                                fontSize: 10,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.secondaryText,
+                                color: AppColors.calibrationOrangeText,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              log.technicianName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.mono(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primarySlate,
-                              ),
+                          Text(
+                            timestampText,
+                            style: AppTypography.mono(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.secondaryText,
                             ),
                           ),
                         ],
@@ -462,6 +576,13 @@ class _MaintenanceLogTile extends StatelessWidget {
                             color: AppColors.primaryText,
                           ),
                         ),
+                      const SizedBox(height: 10),
+                      const Divider(),
+                      const SizedBox(height: 8),
+                      ActorAttributionBadge(
+                        actor: log.performedBy,
+                        compact: true,
+                      ),
                     ],
                   ),
                 ),

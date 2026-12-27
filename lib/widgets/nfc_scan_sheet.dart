@@ -248,6 +248,9 @@ class _NfcScanSheetState extends State<NfcScanSheet>
     final isFirebaseConfigured = context.select<AuthProvider, bool>(
       (p) => p.firebaseConfigured,
     );
+    final canManageEquipment = context.select<AuthProvider, bool>(
+      (p) => p.canManageEquipment,
+    );
     final showDiagnosticEmulator =
         !isFirebaseConfigured &&
         _hardwareState != null &&
@@ -405,7 +408,7 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                     ),
                   ),
                 ],
-                if (_unregisteredAssetId != null) ...[
+                if (_unregisteredAssetId != null && canManageEquipment) ...[
                   const SizedBox(height: 12),
                   ElevatedButton.icon(
                     onPressed: () => _openAddNewAsset(_unregisteredAssetId),
@@ -549,21 +552,23 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                   ),
                 ],
               ],
-              const SizedBox(height: 14),
-              const Divider(),
-              const SizedBox(height: 14),
-              OutlinedButton.icon(
-                onPressed: () => _openAddNewAsset(),
-                icon: const Icon(
-                  Icons.add_box_outlined,
-                  color: AppColors.calibrationOrange,
+              if (canManageEquipment) ...[
+                const SizedBox(height: 14),
+                const Divider(),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: () => _openAddNewAsset(),
+                  icon: const Icon(
+                    Icons.add_box_outlined,
+                    color: AppColors.calibrationOrange,
+                  ),
+                  label: Text(
+                    _unregisteredAssetId != null
+                        ? 'Register Asset $_unregisteredAssetId'
+                        : 'Add New Asset',
+                  ),
                 ),
-                label: Text(
-                  _unregisteredAssetId != null
-                      ? 'Register Asset $_unregisteredAssetId'
-                      : 'Add New Asset',
-                ),
-              ),
+              ],
             ],
           ),
         ),

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/providers/auth_provider.dart';
-import 'package:assetkeyapp/screens/main_shell_screen.dart';
 import 'package:assetkeyapp/screens/register_screen.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/utils/apk_download.dart';
@@ -38,19 +37,16 @@ class _LoginScreenState extends State<LoginScreen> {
     if (form == null || !form.validate()) return;
 
     final authProvider = context.read<AuthProvider>();
-    final ok = await authProvider.signIn(
+    await authProvider.signIn(
       email: _emailController.text.trim(),
       password: _passwordController.text,
     );
-
-    if (!mounted || !ok) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const MainShellScreen()),
-    );
+    // Navigation is driven declaratively by AuthGateRouter based on gateState
+    // (approved -> MainShellScreen, unverified/pending/suspended -> AccountGateScreen).
   }
 
-  void _fillDemoCredential() {
-    _emailController.text = 'tech104@facility.local';
+  void _fillDemoCredential([String email = 'tech104@facility.local']) {
+    _emailController.text = email;
     _passwordController.text = 'assetkey123';
     context.read<AuthProvider>().clearError();
   }
@@ -275,7 +271,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       color: AppColors.subtleSurface,
                       borderRadius: AppDimensions.borderRadius,
                       child: InkWell(
-                        onTap: _fillDemoCredential,
+                        onTap: () => _fillDemoCredential(),
                         borderRadius: AppDimensions.borderRadius,
                         child: Container(
                           constraints: const BoxConstraints(minHeight: 48),
@@ -324,6 +320,28 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _SandboxRoleChip(
+                          label: 'ADMIN-001',
+                          onTap: () =>
+                              _fillDemoCredential('admin@facility.local'),
+                        ),
+                        _SandboxRoleChip(
+                          label: 'TECH-208',
+                          onTap: () =>
+                              _fillDemoCredential('tech208@facility.local'),
+                        ),
+                        _SandboxRoleChip(
+                          label: 'AUD-001 (Viewer)',
+                          onTap: () =>
+                              _fillDemoCredential('viewer@facility.local'),
+                        ),
+                      ],
+                    ),
                   ],
                   const SizedBox(height: 16),
                   OutlinedButton(
@@ -352,6 +370,47 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SandboxRoleChip extends StatelessWidget {
+  const _SandboxRoleChip({
+    required this.label,
+    required this.onTap,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.subtleSurface,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 36),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: AppColors.hairlineBorder,
+              width: AppDimensions.borderWidth,
+            ),
+          ),
+          child: Text(
+            label,
+            style: AppTypography.mono(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.primarySlate,
             ),
           ),
         ),

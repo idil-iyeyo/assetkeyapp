@@ -13,6 +13,9 @@ abstract final class AppColors {
   /// Accessible WCAG-AA soft clay/terracotta fill (4.74:1 contrast with white text)
   static const Color calibrationOrangeFill = Color(0xFFB05C38);
 
+  /// Darker terracotta text token for light tinted badges (5.22:1 on `accentSoftFill`)
+  static const Color calibrationOrangeText = Color(0xFF9E4F2E);
+
   /// Whisper-soft warm tint for subtle NFC emblems and accent badges
   static const Color accentSoftFill = Color(0xFFFAF1EC);
 
@@ -274,7 +277,7 @@ abstract final class AppTheme {
         ),
         hintStyle: AppTypography.body(
           fontSize: 14,
-          color: AppColors.secondaryText.withValues(alpha: 0.75),
+          color: AppColors.secondaryText,
         ),
         errorStyle: AppTypography.label(
           fontSize: 12,

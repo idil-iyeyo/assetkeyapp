@@ -1,22 +1,537 @@
 rules_version = '2';
 
+// ===============================================================
+// Assumed Data Model (AssetKey — Firebase Spark / Free Plan)
+// ===============================================================
+//
+// Authority model (no Cloud Functions, no custom claims, no hardcoded emails):
+//   - The first administrator for `default-facility` is manually promoted in
+//     the Firebase Console by setting `role: 'admin'` and `status: 'approved'`
+//     on `organizations/default-facility/members/{uid}`.
+//   - All subsequent authorization checks read the caller's live member record
+//     at `organizations/{orgId}/members/{request.auth.uid}`.
+//
+// Collection: users/{userId}
+// Document ID: Firebase Auth UID
+// Fields (exact 9 keys — private PII; NO authorization authority fields):
+//   - uid: string (required, == userId, 1..128 chars, immutable)
+//   - fullName: string (required, 1..100 chars)
+//   - staffId: string (required, matches ^[A-Z0-9_-]{2,32}$)
+//   - email: string (required, valid email <= 254 chars, matches auth token email on create, immutable)
+//   - activeOrgId: string (required, matches ^[a-z0-9][a-z0-9_-]{1,63}$)
+//   - orgIds: list<string> (required, 1..20 elements, each matching orgId pattern)
+//   - schemaVersion: int (required, == 1, immutable)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// Collection: organizations/{orgId}
+// Document ID: orgId matching ^[a-z0-9][a-z0-9_-]{1,63}$
+// Fields (exact 5 keys):
+//   - orgId: string (required, == orgId, matches orgId pattern, immutable)
+//   - name: string (required, 1..100 chars)
+//   - schemaVersion: int (required, == 1, immutable)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// Collection: organizations/{orgId}/members/{userId}
+// Document ID: Firebase Auth UID
+// Fields (exact 13 keys — RBAC & approval lifecycle + email PII):
+//   - uid: string (required, == userId, 1..128 chars, immutable)
+//   - orgId: string (required, == orgId, matches orgId pattern, immutable)
+//   - fullName: string (required, 1..100 chars)
+//   - staffId: string (required, matches ^[A-Z0-9_-]{2,32}$)
+//   - email: string (required, valid email <= 254 chars, matches auth token email on create, immutable)
+//   - role: string (required, in ['admin', 'technician', 'viewer']; 'technician' on create)
+//   - status: string (required, in ['pending', 'approved', 'rejected', 'suspended']; 'pending' on create)
+//   - requestedAt: timestamp (required, == request.time on create, immutable)
+//   - reviewedAt: timestamp | null (required, null on create, == request.time on admin update)
+//   - reviewedByUid: string | null (required, null on create, == request.auth.uid on admin update)
+//   - reviewedByName: string | null (required, null on create, == caller admin fullName on admin update)
+//   - statusReason: string | null (required, null or 1..300 chars; null on create)
+//   - schemaVersion: int (required, == 1, immutable)
+//
+// Collection: organizations/{orgId}/equipment/{assetId}
+// Document ID: assetId matching ^[A-Z0-9._-]{1,64}$
+// Fields (exact 14 keys — non-PII operational records):
+//   - assetId: string (required, == assetId, matches ^[A-Z0-9._-]{1,64}$, immutable)
+//   - orgId: string (required, == orgId, matches orgId pattern, immutable)
+//   - name: string (required, 1..120 chars)
+//   - roomLocation: string (required, 1..120 chars)
+//   - status: string (required, in ['Working', 'Needs Service', 'Broken'])
+//   - lastInspectedAt: timestamp (required, == request.time)
+//   - updatedByUid: string (required, == caller member uid)
+//   - updatedByName: string (required, == caller member fullName, 1..100 chars)
+//   - updatedByStaffId: string (required, == caller member staffId, matches staffId pattern)
+//   - updatedByRole: string (required, == caller member role, in ['admin', 'technician'])
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - createdByUid: string (required, == request.auth.uid on create, immutable)
+//   - isArchived: bool (required, false on create; changing requires org admin)
+//   - schemaVersion: int (required, == 1, immutable)
+//
+// Collection: organizations/{orgId}/maintenance_logs/{logId}
+// Document ID: auto-generated or custom string (1..128 chars)
+// Fields (exact 14 keys — strictly immutable append-only audit trail):
+//   - logId: string (required, == logId, 1..128 chars)
+//   - orgId: string (required, == orgId, matches orgId pattern)
+//   - assetId: string (required, matches ^[A-Z0-9._-]{1,64}$)
+//   - equipmentName: string (required, 1..120 chars)
+//   - actionType: string (required, in ['commissioning', 'inspection', 'metadata_update'])
+//   - previousStatus: string (required, in ['Working', 'Needs Service', 'Broken'])
+//   - newStatus: string (required, in ['Working', 'Needs Service', 'Broken'])
+//   - note: string (required, <= 1000 chars; >= 1 char for Needs Service, Broken, commissioning, metadata_update)
+//   - performedByUid: string (required, == caller member uid)
+//   - performedByName: string (required, == caller member fullName, 1..100 chars)
+//   - performedByStaffId: string (required, == caller member staffId, matches staffId pattern)
+//   - performedByRole: string (required, == caller member role, in ['admin', 'technician'])
+//   - createdAt: timestamp (required, == request.time)
+//   - schemaVersion: int (required, == 1)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
       return request.auth != null;
     }
 
-    match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && request.auth.uid == userId;
+    function isVerifiedUser() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
     }
 
-    match /equipment/{assetId} {
-      allow read, create, update: if isSignedIn();
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
 
-      match /maintenance_logs/{logId} {
-        allow read, create: if isSignedIn();
+    function hasExactKeys(data, fields) {
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function emailMatchesAuth(email) {
+      return isAuthenticated() &&
+        request.auth.token.email is string &&
+        email is string &&
+        email.lower() == request.auth.token.email.lower();
+    }
+
+    function isValidOrgId(id) {
+      return id is string && id.matches("^[a-z0-9][a-z0-9_-]{1,63}$");
+    }
+
+    function isValidStaffId(id) {
+      return id is string && id.matches("^[A-Z0-9_-]{2,32}$");
+    }
+
+    function isValidAssetId(id) {
+      return id is string && id.matches("^[A-Z0-9._-]{1,64}$");
+    }
+
+    function isValidEquipmentStatus(status) {
+      return status is string && status in ['Working', 'Needs Service', 'Broken'];
+    }
+
+    function isValidMemberRole(role) {
+      return role is string && role in ['admin', 'technician', 'viewer'];
+    }
+
+    function isValidWriterRole(role) {
+      return role is string && role in ['admin', 'technician'];
+    }
+
+    function isValidMembershipStatus(status) {
+      return status is string && status in ['pending', 'approved', 'rejected', 'suspended'];
+    }
+
+    function isValidActionType(actionType) {
+      return actionType is string &&
+        actionType in ['commissioning', 'inspection', 'metadata_update'];
+    }
+
+    // Deep inspection for `orgIds` (size 1..20) without CEL loops.
+    function isValidOrgIdsList(ids) {
+      return ids is list &&
+        ids.size() >= 1 &&
+        ids.size() <= 20 &&
+        isValidOrgId(ids[0]) &&
+        (ids.size() <= 1 || isValidOrgId(ids[1])) &&
+        (ids.size() <= 2 || isValidOrgId(ids[2])) &&
+        (ids.size() <= 3 || isValidOrgId(ids[3])) &&
+        (ids.size() <= 4 || isValidOrgId(ids[4])) &&
+        (ids.size() <= 5 || isValidOrgId(ids[5])) &&
+        (ids.size() <= 6 || isValidOrgId(ids[6])) &&
+        (ids.size() <= 7 || isValidOrgId(ids[7])) &&
+        (ids.size() <= 8 || isValidOrgId(ids[8])) &&
+        (ids.size() <= 9 || isValidOrgId(ids[9])) &&
+        (ids.size() <= 10 || isValidOrgId(ids[10])) &&
+        (ids.size() <= 11 || isValidOrgId(ids[11])) &&
+        (ids.size() <= 12 || isValidOrgId(ids[12])) &&
+        (ids.size() <= 13 || isValidOrgId(ids[13])) &&
+        (ids.size() <= 14 || isValidOrgId(ids[14])) &&
+        (ids.size() <= 15 || isValidOrgId(ids[15])) &&
+        (ids.size() <= 16 || isValidOrgId(ids[16])) &&
+        (ids.size() <= 17 || isValidOrgId(ids[17])) &&
+        (ids.size() <= 18 || isValidOrgId(ids[18])) &&
+        (ids.size() <= 19 || isValidOrgId(ids[19]));
+    }
+
+    // Document path builders (cached by Firestore per unique path per evaluation).
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(uid);
+    }
+
+    function equipmentPath(orgId, assetId) {
+      return /databases/$(database)/documents/organizations/$(orgId)/equipment/$(assetId);
+    }
+
+    function hasMemberDoc(orgId, uid) {
+      return exists(memberPath(orgId, uid));
+    }
+
+    function getMemberData(orgId, uid) {
+      return get(memberPath(orgId, uid)).data;
+    }
+
+    // Trusted RBAC checks derived exclusively from live `members/{uid}` document.
+    function isApprovedMember(orgId) {
+      return isVerifiedUser() &&
+        isValidOrgId(orgId) &&
+        hasMemberDoc(orgId, request.auth.uid) &&
+        getMemberData(orgId, request.auth.uid).status == 'approved' &&
+        isValidMemberRole(getMemberData(orgId, request.auth.uid).role);
+    }
+
+    function isApprovedWriter(orgId) {
+      return isVerifiedUser() &&
+        isValidOrgId(orgId) &&
+        hasMemberDoc(orgId, request.auth.uid) &&
+        getMemberData(orgId, request.auth.uid).status == 'approved' &&
+        isValidWriterRole(getMemberData(orgId, request.auth.uid).role);
+    }
+
+    function isOrgAdmin(orgId) {
+      return isVerifiedUser() &&
+        isValidOrgId(orgId) &&
+        hasMemberDoc(orgId, request.auth.uid) &&
+        getMemberData(orgId, request.auth.uid).status == 'approved' &&
+        getMemberData(orgId, request.auth.uid).role == 'admin';
+    }
+
+    // Anti-spoofing check binding actor snapshot fields to live caller member doc.
+    function actorMatchesCallerMember(orgId, uid, fullName, staffId, role) {
+      let caller = getMemberData(orgId, request.auth.uid);
+      return uid == request.auth.uid &&
+        uid == caller.uid &&
+        fullName == caller.fullName &&
+        staffId == caller.staffId &&
+        role == caller.role;
+    }
+
+    // Atomic batch consistency check verifying equipment doc was updated alongside log.
+    function equipmentMatchesAfterLog(orgId, logData) {
+      let eqPath = equipmentPath(orgId, logData.assetId);
+      return existsAfter(eqPath) &&
+        getAfter(eqPath).data.status == logData.newStatus &&
+        getAfter(eqPath).data.updatedByUid == request.auth.uid &&
+        getAfter(eqPath).data.lastInspectedAt == request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators (called on BOTH create AND update)
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      return hasExactKeys(data, [
+          'uid',
+          'fullName',
+          'staffId',
+          'email',
+          'activeOrgId',
+          'orgIds',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId &&
+        data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+        isValidStaffId(data.staffId) &&
+        isValidEmail(data.email) &&
+        isValidOrgId(data.activeOrgId) &&
+        isValidOrgIdsList(data.orgIds) &&
+        data.schemaVersion is int && data.schemaVersion == 1 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidOrg(data, orgId) {
+      return hasExactKeys(data, [
+          'orgId',
+          'name',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidOrgId(orgId) &&
+        data.orgId is string && data.orgId == orgId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.schemaVersion is int && data.schemaVersion == 1 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidMember(data, orgId, userId) {
+      return hasExactKeys(data, [
+          'uid',
+          'orgId',
+          'fullName',
+          'staffId',
+          'email',
+          'role',
+          'status',
+          'requestedAt',
+          'reviewedAt',
+          'reviewedByUid',
+          'reviewedByName',
+          'statusReason',
+          'schemaVersion'
+        ]) &&
+        isValidOrgId(orgId) &&
+        data.uid is string && data.uid == userId &&
+        data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.orgId is string && data.orgId == orgId &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+        isValidStaffId(data.staffId) &&
+        isValidEmail(data.email) &&
+        isValidMemberRole(data.role) &&
+        isValidMembershipStatus(data.status) &&
+        data.requestedAt is timestamp &&
+        (data.reviewedAt == null || data.reviewedAt is timestamp) &&
+        (data.reviewedByUid == null ||
+          (data.reviewedByUid is string &&
+            data.reviewedByUid.size() >= 1 &&
+            data.reviewedByUid.size() <= 128)) &&
+        (data.reviewedByName == null ||
+          (data.reviewedByName is string &&
+            data.reviewedByName.size() >= 1 &&
+            data.reviewedByName.size() <= 100)) &&
+        (data.statusReason == null ||
+          (data.statusReason is string &&
+            data.statusReason.size() >= 1 &&
+            data.statusReason.size() <= 300)) &&
+        data.schemaVersion is int && data.schemaVersion == 1;
+    }
+
+    function isValidEquipment(data, orgId, assetId) {
+      return hasExactKeys(data, [
+          'assetId',
+          'orgId',
+          'name',
+          'roomLocation',
+          'status',
+          'lastInspectedAt',
+          'updatedByUid',
+          'updatedByName',
+          'updatedByStaffId',
+          'updatedByRole',
+          'createdAt',
+          'createdByUid',
+          'isArchived',
+          'schemaVersion'
+        ]) &&
+        isValidOrgId(orgId) &&
+        isValidAssetId(assetId) &&
+        data.assetId is string && data.assetId == assetId &&
+        data.orgId is string && data.orgId == orgId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.roomLocation is string && data.roomLocation.size() >= 1 && data.roomLocation.size() <= 120 &&
+        isValidEquipmentStatus(data.status) &&
+        data.lastInspectedAt is timestamp && data.lastInspectedAt == request.time &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 100 &&
+        isValidStaffId(data.updatedByStaffId) &&
+        isValidWriterRole(data.updatedByRole) &&
+        data.createdAt is timestamp &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.isArchived is bool &&
+        data.schemaVersion is int && data.schemaVersion == 1;
+    }
+
+    function isValidMaintenanceLog(data, orgId, logId) {
+      return hasExactKeys(data, [
+          'logId',
+          'orgId',
+          'assetId',
+          'equipmentName',
+          'actionType',
+          'previousStatus',
+          'newStatus',
+          'note',
+          'performedByUid',
+          'performedByName',
+          'performedByStaffId',
+          'performedByRole',
+          'createdAt',
+          'schemaVersion'
+        ]) &&
+        isValidOrgId(orgId) &&
+        data.logId is string && data.logId == logId &&
+        data.logId.size() >= 1 && data.logId.size() <= 128 &&
+        data.orgId is string && data.orgId == orgId &&
+        isValidAssetId(data.assetId) &&
+        data.equipmentName is string && data.equipmentName.size() >= 1 && data.equipmentName.size() <= 120 &&
+        isValidActionType(data.actionType) &&
+        isValidEquipmentStatus(data.previousStatus) &&
+        isValidEquipmentStatus(data.newStatus) &&
+        data.note is string && data.note.size() <= 1000 &&
+        (!(data.newStatus in ['Needs Service', 'Broken'] ||
+            data.actionType in ['commissioning', 'metadata_update']) ||
+          data.note.size() >= 1) &&
+        data.performedByUid is string && data.performedByUid.size() >= 1 && data.performedByUid.size() <= 128 &&
+        data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 100 &&
+        isValidStaffId(data.performedByStaffId) &&
+        isValidWriterRole(data.performedByRole) &&
+        data.createdAt is timestamp && data.createdAt == request.time &&
+        data.schemaVersion is int && data.schemaVersion == 1;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Private user account profile (strictly owner-only PII; no RBAC fields).
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidUser(request.resource.data, userId) &&
+        emailMatchesAuth(request.resource.data.email) &&
+        request.resource.data.createdAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidUser(request.resource.data, userId) &&
+        areImmutableFieldsUnchanged(['uid', 'email', 'schemaVersion', 'createdAt']);
+      allow delete: if false;
+    }
+
+    // 2. Organization tenant root.
+    match /organizations/{orgId} {
+      allow read: if isVerifiedUser() &&
+        isValidOrgId(orgId) &&
+        (orgId == 'default-facility' || hasMemberDoc(orgId, request.auth.uid));
+      allow create: if isOrgAdmin(orgId) &&
+        isValidOrg(request.resource.data, orgId) &&
+        request.resource.data.createdAt == request.time;
+      allow update: if isOrgAdmin(orgId) &&
+        isValidOrg(request.resource.data, orgId) &&
+        areImmutableFieldsUnchanged(['orgId', 'schemaVersion', 'createdAt']);
+      allow delete: if false;
+
+      // 3. Organization membership & RBAC queue (contains email PII: NO peer read).
+      // Queries allowed:
+      //   - Own doc get/snapshot: `members/{request.auth.uid}` (any authenticated user)
+      //   - Full list ordered by `requestedAt DESC`: approved org Admin only
+      match /members/{userId} {
+        allow read: if isAuthenticated() &&
+          (request.auth.uid == userId || isOrgAdmin(orgId));
+        allow create: if isVerifiedUser() &&
+          request.auth.uid == userId &&
+          isValidMember(request.resource.data, orgId, userId) &&
+          emailMatchesAuth(request.resource.data.email) &&
+          request.resource.data.role == 'technician' &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.requestedAt == request.time &&
+          request.resource.data.reviewedAt == null &&
+          request.resource.data.reviewedByUid == null &&
+          request.resource.data.reviewedByName == null &&
+          request.resource.data.statusReason == null;
+        allow update: if isOrgAdmin(orgId) &&
+          isValidMember(request.resource.data, orgId, userId) &&
+          areImmutableFieldsUnchanged(['uid', 'orgId', 'email', 'requestedAt', 'schemaVersion']) &&
+          request.resource.data.reviewedAt == request.time &&
+          request.resource.data.reviewedByUid == request.auth.uid &&
+          request.resource.data.reviewedByName == getMemberData(orgId, request.auth.uid).fullName &&
+          !(userId == request.auth.uid &&
+            (request.resource.data.role != 'admin' ||
+              request.resource.data.status != 'approved'));
+        allow delete: if false;
       }
+
+      // 4. Tenant-scoped equipment records (non-PII operational data).
+      // Queries allowed (approved members):
+      //   - `where('isArchived', isEqualTo: false).orderBy('assetId')`
+      //   - `orderBy('assetId')`
+      //   - direct doc get/snapshot by `assetId`
+      match /equipment/{assetId} {
+        allow read: if isApprovedMember(orgId);
+        allow create: if isApprovedWriter(orgId) &&
+          isValidEquipment(request.resource.data, orgId, assetId) &&
+          actorMatchesCallerMember(
+            orgId,
+            request.resource.data.updatedByUid,
+            request.resource.data.updatedByName,
+            request.resource.data.updatedByStaffId,
+            request.resource.data.updatedByRole
+          ) &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.createdByUid == request.auth.uid &&
+          request.resource.data.isArchived == false;
+        allow update: if isApprovedWriter(orgId) &&
+          isValidEquipment(request.resource.data, orgId, assetId) &&
+          actorMatchesCallerMember(
+            orgId,
+            request.resource.data.updatedByUid,
+            request.resource.data.updatedByName,
+            request.resource.data.updatedByStaffId,
+            request.resource.data.updatedByRole
+          ) &&
+          areImmutableFieldsUnchanged([
+            'assetId',
+            'orgId',
+            'createdAt',
+            'createdByUid',
+            'schemaVersion'
+          ]) &&
+          (request.resource.data.isArchived == resource.data.isArchived ||
+            isOrgAdmin(orgId));
+        allow delete: if false;
+      }
+
+      // 5. Strictly immutable append-only maintenance audit trail.
+      // Queries allowed (approved members):
+      //   - `where('assetId', isEqualTo: X).orderBy('createdAt', descending: true)`
+      //   - `orderBy('createdAt', descending: true).limit(100)`
+      match /maintenance_logs/{logId} {
+        allow read: if isApprovedMember(orgId);
+        allow create: if isApprovedWriter(orgId) &&
+          isValidMaintenanceLog(request.resource.data, orgId, logId) &&
+          actorMatchesCallerMember(
+            orgId,
+            request.resource.data.performedByUid,
+            request.resource.data.performedByName,
+            request.resource.data.performedByStaffId,
+            request.resource.data.performedByRole
+          ) &&
+          equipmentMatchesAfterLog(orgId, request.resource.data);
+        allow update, delete: if false;
+      }
+    }
+
+    // Explicit default deny for all unmatched paths (including legacy top-level collections).
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

@@ -1,65 +1,107 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:assetkeyapp/config/app_config.dart';
 
-/// Authenticated facility technician profile stored at `users/{uid}`.
+/// Private account profile stored at `users/{uid}`.
+/// Strictly owner-readable; holds NO authorization authority fields (`role`/`status`).
 class AppUser {
   const AppUser({
     required this.uid,
     required this.fullName,
     required this.staffId,
     required this.email,
-    this.role = 'technician',
+    this.activeOrgId = AppConfig.defaultOrgId,
+    this.orgIds = const <String>[AppConfig.defaultOrgId],
+    this.schemaVersion = AppConfig.schemaVersion,
     required this.createdAt,
-  });
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? createdAt;
 
   final String uid;
   final String fullName;
   final String staffId;
   final String email;
-  final String role;
+  final String activeOrgId;
+  final List<String> orgIds;
+  final int schemaVersion;
   final DateTime createdAt;
+  final DateTime updatedAt;
 
-  /// Label used in maintenance logs and equipment audit trails.
-  String get auditLabel => staffId.trim().isNotEmpty
-      ? '$fullName ($staffId)'
-      : fullName;
+  /// Label used in display contexts showing name and staff ID.
+  String get auditLabel =>
+      staffId.trim().isNotEmpty ? '$fullName ($staffId)' : fullName;
 
   AppUser copyWith({
     String? uid,
     String? fullName,
     String? staffId,
     String? email,
-    String? role,
+    String? activeOrgId,
+    List<String>? orgIds,
+    int? schemaVersion,
     DateTime? createdAt,
+    DateTime? updatedAt,
   }) {
     return AppUser(
       uid: uid ?? this.uid,
       fullName: fullName ?? this.fullName,
       staffId: staffId ?? this.staffId,
       email: email ?? this.email,
-      role: role ?? this.role,
+      activeOrgId: activeOrgId ?? this.activeOrgId,
+      orgIds: orgIds ?? this.orgIds,
+      schemaVersion: schemaVersion ?? this.schemaVersion,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
-  Map<String, dynamic> toMap() {
+  Map<String, dynamic> toMap({bool useServerTimestamps = false}) {
+    final normalizedEmail = email.trim().toLowerCase();
+    final normalizedStaffId = staffId.trim().toUpperCase();
+    final cleanOrgIds = orgIds.isEmpty
+        ? <String>[activeOrgId]
+        : List<String>.unmodifiable(orgIds);
+
     return <String, dynamic>{
       'uid': uid,
       'fullName': fullName.trim(),
-      'staffId': staffId.trim().toUpperCase(),
-      'email': email.trim(),
-      'role': role.trim().isEmpty ? 'technician' : role.trim(),
-      'createdAt': Timestamp.fromDate(createdAt),
+      'staffId': normalizedStaffId,
+      'email': normalizedEmail,
+      'activeOrgId': activeOrgId,
+      'orgIds': cleanOrgIds,
+      'schemaVersion': schemaVersion,
+      'createdAt': useServerTimestamps
+          ? FieldValue.serverTimestamp()
+          : Timestamp.fromDate(createdAt),
+      'updatedAt': useServerTimestamps
+          ? FieldValue.serverTimestamp()
+          : Timestamp.fromDate(updatedAt),
     };
   }
 
   factory AppUser.fromMap(Map<String, dynamic> map, {String? uid}) {
+    final activeOrg =
+        (map['activeOrgId'] as String?)?.trim().isNotEmpty == true
+        ? (map['activeOrgId'] as String).trim()
+        : AppConfig.defaultOrgId;
+    final rawOrgs = map['orgIds'];
+    final parsedOrgs = rawOrgs is List
+        ? rawOrgs.whereType<String>().where((e) => e.trim().isNotEmpty).toList()
+        : <String>[activeOrg];
+    final created = _parseTimestamp(map['createdAt']);
+
     return AppUser(
       uid: (map['uid'] as String?) ?? uid ?? '',
-      fullName: (map['fullName'] as String?) ?? 'Facility Technician',
+      fullName: ((map['fullName'] as String?) ?? 'Facility Technician').trim(),
       staffId: ((map['staffId'] as String?) ?? 'TECH-000').trim().toUpperCase(),
-      email: (map['email'] as String?) ?? '',
-      role: (map['role'] as String?) ?? 'technician',
-      createdAt: _parseTimestamp(map['createdAt']),
+      email: ((map['email'] as String?) ?? '').trim().toLowerCase(),
+      activeOrgId: activeOrg,
+      orgIds: parsedOrgs.isEmpty ? <String>[activeOrg] : parsedOrgs,
+      schemaVersion:
+          (map['schemaVersion'] as num?)?.toInt() ?? AppConfig.schemaVersion,
+      createdAt: created,
+      updatedAt: map['updatedAt'] != null
+          ? _parseTimestamp(map['updatedAt'])
+          : created,
     );
   }
 

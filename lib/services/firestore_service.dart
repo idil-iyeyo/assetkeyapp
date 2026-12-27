@@ -1,12 +1,21 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
 import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/models/maintenance_log.dart';
+import 'package:assetkeyapp/models/org_member.dart';
 
-/// Data layer managing Cloud Firestore (`users`, `equipment`, `maintenance_logs`)
-/// with atomic `WriteBatch` commits and a seamless local fallback/seed mode.
+/// Multi-tenant Cloud Firestore data layer managing:
+/// - `users/{uid}` (private owner-only PII profile)
+/// - `organizations/{orgId}`
+/// - `organizations/{orgId}/members/{uid}` (RBAC role + approval lifecycle)
+/// - `organizations/{orgId}/equipment/{assetId}` (tenant-scoped assets)
+/// - `organizations/{orgId}/maintenance_logs/{logId}` (immutable audit trail)
+///
+/// Includes atomic `WriteBatch` commits and a realistic local sandbox fallback
+/// for development previews and automated widget tests.
 class FirestoreService {
   FirestoreService({bool useLocalFallback = false})
     : _useLocalFallback = useLocalFallback { // ignore: prefer_initializing_formals
@@ -20,8 +29,11 @@ class FirestoreService {
       StreamController<void>.broadcast();
 
   final Map<String, AppUser> _localUsers = <String, AppUser>{};
-  final Map<String, Equipment> _localEquipment = <String, Equipment>{};
-  final Map<String, List<MaintenanceLog>> _localLogs =
+  final Map<String, Map<String, OrgMember>> _localMembersByOrg =
+      <String, Map<String, OrgMember>>{};
+  final Map<String, Map<String, Equipment>> _localEquipmentByOrg =
+      <String, Map<String, Equipment>>{};
+  final Map<String, List<MaintenanceLog>> _localLogsByOrg =
       <String, List<MaintenanceLog>>{};
   int _localLogSequence = 100;
 
@@ -30,11 +42,17 @@ class FirestoreService {
   CollectionReference<Map<String, dynamic>> get _usersRef =>
       _firestore.collection('users');
 
-  CollectionReference<Map<String, dynamic>> get _equipmentRef =>
-      _firestore.collection('equipment');
+  DocumentReference<Map<String, dynamic>> _orgRef(String orgId) =>
+      _firestore.collection('organizations').doc(orgId);
 
-  CollectionReference<Map<String, dynamic>> _logsRef(String assetId) =>
-      _equipmentRef.doc(assetId).collection('maintenance_logs');
+  CollectionReference<Map<String, dynamic>> _membersRef(String orgId) =>
+      _orgRef(orgId).collection('members');
+
+  CollectionReference<Map<String, dynamic>> _equipmentRef(String orgId) =>
+      _orgRef(orgId).collection('equipment');
+
+  CollectionReference<Map<String, dynamic>> _logsRef(String orgId) =>
+      _orgRef(orgId).collection('maintenance_logs');
 
   /// Runtime toggle between local seeded preview mode and live Cloud Firestore.
   void setLocalFallbackMode(bool enabled) {
@@ -61,145 +79,278 @@ class FirestoreService {
     });
   }
 
+  Map<String, OrgMember> _localOrgMembers(String orgId) =>
+      _localMembersByOrg.putIfAbsent(orgId, () => <String, OrgMember>{});
+
+  Map<String, Equipment> _localOrgEquipment(String orgId) =>
+      _localEquipmentByOrg.putIfAbsent(orgId, () => <String, Equipment>{});
+
+  List<MaintenanceLog> _localOrgLogs(String orgId) =>
+      _localLogsByOrg.putIfAbsent(orgId, () => <MaintenanceLog>[]);
+
   void _initLocalSeedData() {
-    if (_localEquipment.isNotEmpty) return;
+    const orgId = AppConfig.defaultOrgId;
+    final orgEquipment = _localOrgEquipment(orgId);
+    final orgMembers = _localOrgMembers(orgId);
+    if (orgEquipment.isNotEmpty || orgMembers.isNotEmpty) return;
+
     final now = DateTime.now();
+
+    final seededMembers = <OrgMember>[
+      OrgMember(
+        uid: 'local-admin-001',
+        orgId: orgId,
+        fullName: 'Dr. Maya Lin',
+        staffId: 'ADMIN-001',
+        email: 'admin@facility.local',
+        role: MemberRole.admin,
+        status: MembershipStatus.approved,
+        requestedAt: DateTime(2026, 1, 5, 8, 0),
+        reviewedAt: DateTime(2026, 1, 5, 8, 5),
+        reviewedByUid: 'local-admin-001',
+        reviewedByName: 'Dr. Maya Lin',
+      ),
+      OrgMember(
+        uid: 'local-tech-104',
+        orgId: orgId,
+        fullName: 'Ali Rahman',
+        staffId: 'TECH-104',
+        email: 'tech104@facility.local',
+        role: MemberRole.technician,
+        status: MembershipStatus.approved,
+        requestedAt: DateTime(2026, 1, 15, 8, 0),
+        reviewedAt: DateTime(2026, 1, 15, 9, 0),
+        reviewedByUid: 'local-admin-001',
+        reviewedByName: 'Dr. Maya Lin',
+      ),
+      OrgMember(
+        uid: 'local-tech-208',
+        orgId: orgId,
+        fullName: 'Siti Nurhaliza',
+        staffId: 'TECH-208',
+        email: 'tech208@facility.local',
+        role: MemberRole.technician,
+        status: MembershipStatus.approved,
+        requestedAt: DateTime(2026, 1, 20, 8, 30),
+        reviewedAt: DateTime(2026, 1, 20, 10, 0),
+        reviewedByUid: 'local-admin-001',
+        reviewedByName: 'Dr. Maya Lin',
+      ),
+      OrgMember(
+        uid: 'local-viewer-001',
+        orgId: orgId,
+        fullName: 'Hana Tan',
+        staffId: 'AUD-001',
+        email: 'viewer@facility.local',
+        role: MemberRole.viewer,
+        status: MembershipStatus.approved,
+        requestedAt: DateTime(2026, 2, 1, 9, 0),
+        reviewedAt: DateTime(2026, 2, 1, 9, 45),
+        reviewedByUid: 'local-admin-001',
+        reviewedByName: 'Dr. Maya Lin',
+      ),
+      OrgMember(
+        uid: 'local-tech-310',
+        orgId: orgId,
+        fullName: 'Rizal Hakim',
+        staffId: 'TECH-310',
+        email: 'newtech@facility.local',
+        role: MemberRole.technician,
+        status: MembershipStatus.pending,
+        requestedAt: now.subtract(const Duration(minutes: 45)),
+      ),
+    ];
+
+    for (final member in seededMembers) {
+      orgMembers[member.uid] = member;
+      _localUsers[member.uid] = AppUser(
+        uid: member.uid,
+        fullName: member.fullName,
+        staffId: member.staffId,
+        email: member.email,
+        activeOrgId: orgId,
+        orgIds: const <String>[orgId],
+        createdAt: member.requestedAt,
+        updatedAt: member.reviewedAt ?? member.requestedAt,
+      );
+    }
+
+    final aliActor = orgMembers['local-tech-104']!.toActorSnapshot();
+    final sitiActor = orgMembers['local-tech-208']!.toActorSnapshot();
 
     final seeds = <({Equipment equipment, MaintenanceLog log})>[
       (
         equipment: Equipment(
           assetId: 'PC-01',
+          orgId: orgId,
           name: 'Digital Storage Oscilloscope',
           roomLocation: 'Lab Room B-204',
           status: EquipmentStatus.needsService,
           lastInspectedAt: now.subtract(const Duration(hours: 2)),
-          updatedBy: 'TECH-104',
+          updatedByUid: aliActor.uid,
+          updatedByName: aliActor.fullName,
+          updatedByStaffId: aliActor.staffId,
+          updatedByRole: aliActor.role,
+          createdByUid: aliActor.uid,
         ),
         log: MaintenanceLog(
           logId: 'LOG-001',
+          orgId: orgId,
+          assetId: 'PC-01',
+          equipmentName: 'Digital Storage Oscilloscope',
+          actionType: MaintenanceActionType.inspection,
           previousStatus: EquipmentStatus.working,
           newStatus: EquipmentStatus.needsService,
           note:
               'Channel 2 trigger drifts above 50 MHz. Flagged for probe recalibration and BNC jack inspection.',
-          technicianName: 'TECH-104',
+          performedByUid: aliActor.uid,
+          performedByName: aliActor.fullName,
+          performedByStaffId: aliActor.staffId,
+          performedByRole: aliActor.role,
           createdAt: now.subtract(const Duration(hours: 2)),
         ),
       ),
       (
         equipment: Equipment(
           assetId: 'HV-04',
+          orgId: orgId,
           name: 'High-Voltage Test Bench',
           roomLocation: 'Lab Room A-102',
           status: EquipmentStatus.broken,
           lastInspectedAt: now.subtract(const Duration(hours: 5)),
-          updatedBy: 'TECH-208',
+          updatedByUid: sitiActor.uid,
+          updatedByName: sitiActor.fullName,
+          updatedByStaffId: sitiActor.staffId,
+          updatedByRole: sitiActor.role,
+          createdByUid: sitiActor.uid,
         ),
         log: MaintenanceLog(
           logId: 'LOG-002',
+          orgId: orgId,
+          assetId: 'HV-04',
+          equipmentName: 'High-Voltage Test Bench',
+          actionType: MaintenanceActionType.inspection,
           previousStatus: EquipmentStatus.working,
           newStatus: EquipmentStatus.broken,
           note:
               'Main isolation breaker trips under 240V load; tagged out pending relay replacement.',
-          technicianName: 'TECH-208',
+          performedByUid: sitiActor.uid,
+          performedByName: sitiActor.fullName,
+          performedByStaffId: sitiActor.staffId,
+          performedByRole: sitiActor.role,
           createdAt: now.subtract(const Duration(hours: 5)),
         ),
       ),
       (
         equipment: Equipment(
           assetId: 'SC-03',
+          orgId: orgId,
           name: 'Chemical Fume Hood Exhaust',
           roomLocation: 'Chem Lab B-208',
           status: EquipmentStatus.broken,
           lastInspectedAt: now.subtract(const Duration(hours: 8)),
-          updatedBy: 'TECH-115',
+          updatedByUid: sitiActor.uid,
+          updatedByName: sitiActor.fullName,
+          updatedByStaffId: sitiActor.staffId,
+          updatedByRole: sitiActor.role,
+          createdByUid: aliActor.uid,
         ),
         log: MaintenanceLog(
           logId: 'LOG-003',
+          orgId: orgId,
+          assetId: 'SC-03',
+          equipmentName: 'Chemical Fume Hood Exhaust',
+          actionType: MaintenanceActionType.inspection,
           previousStatus: EquipmentStatus.needsService,
           newStatus: EquipmentStatus.broken,
           note: 'Airflow sensor alarm triggered; exhaust blower belt worn.',
-          technicianName: 'TECH-115',
+          performedByUid: sitiActor.uid,
+          performedByName: sitiActor.fullName,
+          performedByStaffId: sitiActor.staffId,
+          performedByRole: sitiActor.role,
           createdAt: now.subtract(const Duration(hours: 8)),
         ),
       ),
       (
         equipment: Equipment(
           assetId: 'AC-01',
+          orgId: orgId,
           name: 'HVAC Chiller Unit',
           roomLocation: 'Mechanical Bay 1',
           status: EquipmentStatus.working,
           lastInspectedAt: now.subtract(const Duration(days: 1)),
-          updatedBy: 'TECH-302',
+          updatedByUid: aliActor.uid,
+          updatedByName: aliActor.fullName,
+          updatedByStaffId: aliActor.staffId,
+          updatedByRole: aliActor.role,
+          createdByUid: aliActor.uid,
         ),
         log: MaintenanceLog(
           logId: 'LOG-004',
+          orgId: orgId,
+          assetId: 'AC-01',
+          equipmentName: 'HVAC Chiller Unit',
+          actionType: MaintenanceActionType.inspection,
           previousStatus: EquipmentStatus.working,
           newStatus: EquipmentStatus.working,
           note: 'Coolant pressure and compressor amperage within nominal range.',
-          technicianName: 'TECH-302',
+          performedByUid: aliActor.uid,
+          performedByName: aliActor.fullName,
+          performedByStaffId: aliActor.staffId,
+          performedByRole: aliActor.role,
           createdAt: now.subtract(const Duration(days: 1)),
         ),
       ),
       (
         equipment: Equipment(
           assetId: 'PR-02',
+          orgId: orgId,
           name: 'Industrial 3D Resin Printer',
           roomLocation: 'Fab Lab C-110',
           status: EquipmentStatus.working,
           lastInspectedAt: now.subtract(const Duration(days: 2)),
-          updatedBy: 'TECH-104',
+          updatedByUid: sitiActor.uid,
+          updatedByName: sitiActor.fullName,
+          updatedByStaffId: sitiActor.staffId,
+          updatedByRole: sitiActor.role,
+          createdByUid: aliActor.uid,
         ),
         log: MaintenanceLog(
           logId: 'LOG-005',
+          orgId: orgId,
+          assetId: 'PR-02',
+          equipmentName: 'Industrial 3D Resin Printer',
+          actionType: MaintenanceActionType.inspection,
           previousStatus: EquipmentStatus.needsService,
           newStatus: EquipmentStatus.working,
           note: 'UV matrix calibrated and FEP film inspected.',
-          technicianName: 'TECH-104',
+          performedByUid: sitiActor.uid,
+          performedByName: sitiActor.fullName,
+          performedByStaffId: sitiActor.staffId,
+          performedByRole: sitiActor.role,
           createdAt: now.subtract(const Duration(days: 2)),
         ),
       ),
     ];
 
+    final orgLogs = _localOrgLogs(orgId);
     for (final seed in seeds) {
-      _localEquipment[seed.equipment.assetId] = seed.equipment;
-      _localLogs[seed.equipment.assetId] = <MaintenanceLog>[seed.log];
+      orgEquipment[seed.equipment.assetId] = seed.equipment;
+      orgLogs.add(seed.log);
     }
-  }
-
-  /// Seeds the 5 lab records into live Cloud Firestore if `equipment` is empty.
-  Future<void> seedLabDataIfEmpty() async {
-    if (_useLocalFallback) {
-      _initLocalSeedData();
-      _notifyLocalListeners();
-      return;
-    }
-
-    final existing = await _equipmentRef.limit(1).get();
-    if (existing.docs.isNotEmpty) return;
-
-    _initLocalSeedData();
-    final batch = _firestore.batch();
-    for (final entry in _localEquipment.entries) {
-      final eq = entry.value;
-      batch.set(_equipmentRef.doc(eq.assetId), eq.toMap());
-      final logs = _localLogs[eq.assetId] ?? const <MaintenanceLog>[];
-      for (final log in logs) {
-        batch.set(_logsRef(eq.assetId).doc(log.logId), log.toMap());
-      }
-    }
-    await batch.commit();
+    orgLogs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
   // ---------------------------------------------------------------------------
-  // User Profile Operations (`users/{uid}`)
+  // Private User Profile Operations (`users/{uid}`)
   // ---------------------------------------------------------------------------
 
-  Future<void> saveUserProfile(AppUser user) async {
+  Future<void> createUserProfile(AppUser user) async {
     if (_useLocalFallback) {
       _localUsers[user.uid] = user;
       return;
     }
-    await _usersRef.doc(user.uid).set(user.toMap(), SetOptions(merge: true));
+    await _usersRef.doc(user.uid).set(user.toMap(useServerTimestamps: true));
   }
 
   Future<AppUser?> getUserProfile(String uid) async {
@@ -211,275 +362,784 @@ class FirestoreService {
     return AppUser.fromMap(doc.data()!, uid: doc.id);
   }
 
+  Future<void> updateUserActiveOrg(String uid, String orgId) async {
+    if (_useLocalFallback) {
+      final existing = _localUsers[uid];
+      if (existing != null) {
+        final nextOrgs = existing.orgIds.contains(orgId)
+            ? existing.orgIds
+            : <String>[...existing.orgIds, orgId];
+        _localUsers[uid] = existing.copyWith(
+          activeOrgId: orgId,
+          orgIds: nextOrgs,
+          updatedAt: DateTime.now(),
+        );
+      }
+      return;
+    }
+    await _usersRef.doc(uid).update(<String, dynamic>{
+      'activeOrgId': orgId,
+      'orgIds': FieldValue.arrayUnion(<String>[orgId]),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   // ---------------------------------------------------------------------------
-  // Equipment & Maintenance Log Streams / Queries
+  // Organization Membership & Approval Queue (`organizations/{orgId}/members/{uid}`)
   // ---------------------------------------------------------------------------
 
-  Stream<List<Equipment>> watchAllEquipment() {
+  /// Idempotently submits a pending membership request for a verified user.
+  /// Never overwrites an existing member document (rules also forbid self-update).
+  Future<OrgMember> submitPendingMembership({
+    required String orgId,
+    required AppUser user,
+    required String verifiedEmail,
+  }) async {
+    final normalizedEmail = verifiedEmail.trim().toLowerCase();
+
+    if (_useLocalFallback) {
+      final members = _localOrgMembers(orgId);
+      final existing = members[user.uid];
+      if (existing != null) return existing;
+
+      final pending = OrgMember(
+        uid: user.uid,
+        orgId: orgId,
+        fullName: user.fullName,
+        staffId: user.staffId,
+        email: normalizedEmail,
+        role: MemberRole.technician,
+        status: MembershipStatus.pending,
+        requestedAt: DateTime.now(),
+      );
+      members[user.uid] = pending;
+      _notifyLocalListeners();
+      return pending;
+    }
+
+    final docRef = _membersRef(orgId).doc(user.uid);
+    final existingSnap = await docRef.get();
+    if (existingSnap.exists && existingSnap.data() != null) {
+      return OrgMember.fromMap(
+        existingSnap.data()!,
+        uid: existingSnap.id,
+        orgId: orgId,
+      );
+    }
+
+    final pending = OrgMember(
+      uid: user.uid,
+      orgId: orgId,
+      fullName: user.fullName,
+      staffId: user.staffId,
+      email: normalizedEmail,
+      role: MemberRole.technician,
+      status: MembershipStatus.pending,
+      requestedAt: DateTime.now(),
+    );
+
+    await docRef.set(pending.toCreatePendingMap(useServerTimestamp: true));
+    return pending;
+  }
+
+  Stream<OrgMember?> watchMember(String orgId, String uid) {
+    if (_useLocalFallback) {
+      return _localStream(() => _localOrgMembers(orgId)[uid]);
+    }
+
+    return _membersRef(orgId).doc(uid).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return OrgMember.fromMap(doc.data()!, uid: doc.id, orgId: orgId);
+    });
+  }
+
+  /// Admin-only stream of all organization members ordered by newest request.
+  Stream<List<OrgMember>> watchOrgMembers(String orgId) {
     if (_useLocalFallback) {
       return _localStream(() {
-        final items = _localEquipment.values.toList()
+        final members = _localOrgMembers(orgId).values.toList()
+          ..sort((a, b) => b.requestedAt.compareTo(a.requestedAt));
+        return members;
+      });
+    }
+
+    return _membersRef(orgId)
+        .orderBy('requestedAt', descending: true)
+        .snapshots()
+        .map((snapshot) {
+          return snapshot.docs
+              .map(
+                (doc) =>
+                    OrgMember.fromMap(doc.data(), uid: doc.id, orgId: orgId),
+              )
+              .toList();
+        });
+  }
+
+  /// Admin-only update approving, rejecting, suspending, reactivating, or
+  /// changing a worker's role. Guards against admin self-demotion/self-lockout.
+  Future<void> reviewMember({
+    required String orgId,
+    required String targetUid,
+    required OrgMember adminActor,
+    required MembershipStatus newStatus,
+    required MemberRole newRole,
+    String? statusReason,
+  }) async {
+    if (!adminActor.isAdmin) {
+      throw StateError('Only approved organization admins can review members.');
+    }
+    if (targetUid == adminActor.uid &&
+        (newRole != MemberRole.admin ||
+            newStatus != MembershipStatus.approved)) {
+      throw StateError('Admins cannot demote or suspend their own account.');
+    }
+
+    final cleanReason = statusReason?.trim();
+    final reasonValue =
+        cleanReason != null && cleanReason.isNotEmpty ? cleanReason : null;
+    if (reasonValue != null &&
+        reasonValue.length > AppConfig.maxStatusReasonLength) {
+      throw ArgumentError(
+        'Reason must be at most ${AppConfig.maxStatusReasonLength} characters.',
+      );
+    }
+
+    if (_useLocalFallback) {
+      final members = _localOrgMembers(orgId);
+      final target = members[targetUid];
+      if (target == null) {
+        throw StateError('Member "$targetUid" not found.');
+      }
+      members[targetUid] = target.copyWith(
+        role: newRole,
+        status: newStatus,
+        reviewedAt: DateTime.now(),
+        reviewedByUid: adminActor.uid,
+        reviewedByName: adminActor.fullName,
+        statusReason: reasonValue,
+        clearStatusReason: reasonValue == null,
+      );
+      _notifyLocalListeners();
+      return;
+    }
+
+    await _membersRef(orgId).doc(targetUid).update(<String, dynamic>{
+      'role': newRole.value,
+      'status': newStatus.value,
+      'reviewedAt': FieldValue.serverTimestamp(),
+      'reviewedByUid': adminActor.uid,
+      'reviewedByName': adminActor.fullName,
+      'statusReason': reasonValue,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Equipment & Immutable Maintenance Log Streams
+  // ---------------------------------------------------------------------------
+
+  Stream<List<Equipment>> watchAllEquipment(
+    String orgId, {
+    bool includeArchived = false,
+  }) {
+    if (_useLocalFallback) {
+      return _localStream(() {
+        final items = _localOrgEquipment(orgId).values
+            .where((item) => includeArchived || !item.isArchived)
+            .toList()
           ..sort((a, b) => a.assetId.compareTo(b.assetId));
         return items;
       });
     }
 
-    return _equipmentRef.orderBy('assetId').snapshots().map((snapshot) {
+    final Query<Map<String, dynamic>> query = includeArchived
+        ? _equipmentRef(orgId).orderBy('assetId')
+        : _equipmentRef(orgId)
+              .where('isArchived', isEqualTo: false)
+              .orderBy('assetId');
+
+    return query.snapshots().map((snapshot) {
       return snapshot.docs
-          .map((doc) => Equipment.fromMap(doc.data(), docId: doc.id))
+          .map(
+            (doc) => Equipment.fromMap(doc.data(), docId: doc.id, orgId: orgId),
+          )
           .toList();
     });
   }
 
-  Stream<Equipment?> watchEquipmentById(String assetId) {
+  Stream<Equipment?> watchEquipmentById(String orgId, String assetId) {
     final normalizedId = Equipment.normalizeAssetId(assetId);
     if (_useLocalFallback) {
-      return _localStream(() => _localEquipment[normalizedId]);
+      return _localStream(() => _localOrgEquipment(orgId)[normalizedId]);
     }
 
-    return _equipmentRef.doc(normalizedId).snapshots().map((doc) {
+    return _equipmentRef(orgId).doc(normalizedId).snapshots().map((doc) {
       if (!doc.exists || doc.data() == null) return null;
-      return Equipment.fromMap(doc.data()!, docId: doc.id);
+      return Equipment.fromMap(doc.data()!, docId: doc.id, orgId: orgId);
     });
   }
 
-  Future<Equipment?> getEquipmentById(String assetId) async {
+  Future<Equipment?> getEquipmentById(String orgId, String assetId) async {
     final normalizedId = Equipment.normalizeAssetId(assetId);
     if (normalizedId.isEmpty) return null;
     if (_useLocalFallback) {
-      return _localEquipment[normalizedId];
+      return _localOrgEquipment(orgId)[normalizedId];
     }
-    final doc = await _equipmentRef.doc(normalizedId).get();
+    final doc = await _equipmentRef(orgId).doc(normalizedId).get();
     if (!doc.exists || doc.data() == null) return null;
-    return Equipment.fromMap(doc.data()!, docId: doc.id);
+    return Equipment.fromMap(doc.data()!, docId: doc.id, orgId: orgId);
   }
 
-  Future<bool> assetExists(String assetId) async {
+  Future<bool> assetExists(String orgId, String assetId) async {
     final normalizedId = Equipment.normalizeAssetId(assetId);
     if (normalizedId.isEmpty) return false;
     if (_useLocalFallback) {
-      return _localEquipment.containsKey(normalizedId);
+      return _localOrgEquipment(orgId).containsKey(normalizedId);
     }
-    final doc = await _equipmentRef.doc(normalizedId).get();
+    final doc = await _equipmentRef(orgId).doc(normalizedId).get();
     return doc.exists;
   }
 
-  Stream<List<MaintenanceLog>> watchMaintenanceLogs(String assetId) {
+  Stream<List<MaintenanceLog>> watchMaintenanceLogs(
+    String orgId,
+    String assetId,
+  ) {
     final normalizedId = Equipment.normalizeAssetId(assetId);
     if (_useLocalFallback) {
       return _localStream(() {
-        final logs = List<MaintenanceLog>.from(
-          _localLogs[normalizedId] ?? const <MaintenanceLog>[],
-        );
-        logs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        final logs = _localOrgLogs(orgId)
+            .where((log) => log.assetId == normalizedId)
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         return logs;
       });
     }
 
-    return _logsRef(normalizedId)
+    return _logsRef(orgId)
+        .where('assetId', isEqualTo: normalizedId)
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map((snapshot) {
           return snapshot.docs
-              .map((doc) => MaintenanceLog.fromMap(doc.data(), docId: doc.id))
+              .map(
+                (doc) => MaintenanceLog.fromMap(
+                  doc.data(),
+                  docId: doc.id,
+                  orgId: orgId,
+                ),
+              )
+              .toList();
+        });
+  }
+
+  /// Organization-wide live feed of immutable maintenance logs so every
+  /// approved worker can see updates logged by teammates in real time.
+  Stream<List<MaintenanceLog>> watchFacilityActivityLogs(
+    String orgId, {
+    int limit = 100,
+  }) {
+    if (_useLocalFallback) {
+      return _localStream(() {
+        final logs = List<MaintenanceLog>.from(_localOrgLogs(orgId))
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        if (logs.length > limit) {
+          return logs.sublist(0, limit);
+        }
+        return logs;
+      });
+    }
+
+    return _logsRef(orgId)
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map((snapshot) {
+          return snapshot.docs
+              .map(
+                (doc) => MaintenanceLog.fromMap(
+                  doc.data(),
+                  docId: doc.id,
+                  orgId: orgId,
+                ),
+              )
               .toList();
         });
   }
 
   // ---------------------------------------------------------------------------
-  // Atomic WriteBatch Operations
+  // Atomic WriteBatch Operations (Rules-Verified Actor Snapshots)
   // ---------------------------------------------------------------------------
 
-  /// Creates a new equipment asset and an initial commissioning log atomically.
+  /// Creates a new equipment asset and an initial commissioning audit log atomically.
   Future<void> createEquipment({
+    required String orgId,
     required Equipment equipment,
+    required ActorSnapshot actor,
     required String initialNote,
   }) async {
     final normalizedId = Equipment.normalizeAssetId(equipment.assetId);
-    if (normalizedId.isEmpty) {
-      throw ArgumentError('Asset ID cannot be empty.');
+    if (normalizedId.isEmpty || !AppConfig.assetIdPattern.hasMatch(normalizedId)) {
+      throw ArgumentError(
+        'Asset ID must match A-Z, 0-9, ".", "_", or "-" (max ${AppConfig.maxAssetIdLength} chars).',
+      );
     }
 
-    final exists = await assetExists(normalizedId);
+    final exists = await assetExists(orgId, normalizedId);
     if (exists) {
       throw StateError('Asset ID "$normalizedId" already exists.');
     }
 
-    final cleanEquipment = equipment.copyWith(assetId: normalizedId);
     final noteText = initialNote.trim().isEmpty
         ? 'Asset registered in facility logbook.'
         : initialNote.trim();
+    final now = DateTime.now();
+
+    final cleanEquipment = equipment.copyWith(
+      assetId: normalizedId,
+      orgId: orgId,
+      lastInspectedAt: now,
+      createdAt: now,
+      createdByUid: actor.uid,
+      updatedByUid: actor.uid,
+      updatedByName: actor.fullName,
+      updatedByStaffId: actor.staffId,
+      updatedByRole: actor.role,
+      isArchived: false,
+      schemaVersion: AppConfig.schemaVersion,
+    );
 
     if (_useLocalFallback) {
       _localLogSequence++;
       final log = MaintenanceLog(
         logId: 'LOG-$_localLogSequence',
+        orgId: orgId,
+        assetId: normalizedId,
+        equipmentName: cleanEquipment.name,
+        actionType: MaintenanceActionType.commissioning,
         previousStatus: cleanEquipment.status,
         newStatus: cleanEquipment.status,
         note: noteText,
-        technicianName: cleanEquipment.updatedBy,
-        createdAt: cleanEquipment.lastInspectedAt,
+        performedByUid: actor.uid,
+        performedByName: actor.fullName,
+        performedByStaffId: actor.staffId,
+        performedByRole: actor.role,
+        createdAt: now,
       );
-      _localEquipment[normalizedId] = cleanEquipment;
-      _localLogs[normalizedId] = <MaintenanceLog>[log];
+      _localOrgEquipment(orgId)[normalizedId] = cleanEquipment;
+      _localOrgLogs(orgId).insert(0, log);
       _notifyLocalListeners();
       return;
     }
 
     final batch = _firestore.batch();
-    final equipmentDoc = _equipmentRef.doc(normalizedId);
-    final logDoc = _logsRef(normalizedId).doc();
+    final equipmentDoc = _equipmentRef(orgId).doc(normalizedId);
+    final logDoc = _logsRef(orgId).doc();
 
-    batch.set(equipmentDoc, <String, dynamic>{
-      'assetId': normalizedId,
-      'name': cleanEquipment.name,
-      'roomLocation': cleanEquipment.roomLocation,
-      'status': cleanEquipment.status.label,
-      'lastInspectedAt': FieldValue.serverTimestamp(),
-      'updatedBy': cleanEquipment.updatedBy,
-    });
-
-    batch.set(logDoc, <String, dynamic>{
-      'logId': logDoc.id,
-      'previousStatus': cleanEquipment.status.label,
-      'newStatus': cleanEquipment.status.label,
-      'note': noteText,
-      'technicianName': cleanEquipment.updatedBy,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    batch.set(equipmentDoc, cleanEquipment.toMap(useServerTimestamps: true));
+    batch.set(
+      logDoc,
+      MaintenanceLog(
+        logId: logDoc.id,
+        orgId: orgId,
+        assetId: normalizedId,
+        equipmentName: cleanEquipment.name,
+        actionType: MaintenanceActionType.commissioning,
+        previousStatus: cleanEquipment.status,
+        newStatus: cleanEquipment.status,
+        note: noteText,
+        performedByUid: actor.uid,
+        performedByName: actor.fullName,
+        performedByStaffId: actor.staffId,
+        performedByRole: actor.role,
+        createdAt: now,
+      ).toMap(useServerTimestamp: true),
+    );
 
     await batch.commit();
   }
 
-  /// Updates equipment metadata and appends a log entry if the status changed.
+  /// Updates equipment metadata and appends an immutable `metadata_update` log entry atomically.
   Future<void> updateEquipmentMetadata({
+    required String orgId,
     required Equipment updated,
     required EquipmentStatus previousStatus,
-    required String technicianName,
+    required ActorSnapshot actor,
+    String? note,
   }) async {
     final normalizedId = Equipment.normalizeAssetId(updated.assetId);
     final now = DateTime.now();
     final statusChanged = previousStatus != updated.status;
+    final cleanNote = (note?.trim().isNotEmpty == true)
+        ? note!.trim()
+        : (statusChanged
+              ? 'Status and equipment metadata updated.'
+              : 'Equipment metadata updated (${updated.name}, ${updated.roomLocation}).');
 
     if (_useLocalFallback) {
-      _localEquipment[normalizedId] = updated.copyWith(
-        assetId: normalizedId,
-        lastInspectedAt: now,
-        updatedBy: technicianName,
-      );
-      if (statusChanged) {
-        _localLogSequence++;
-        final list = _localLogs.putIfAbsent(
-          normalizedId,
-          () => <MaintenanceLog>[],
-        );
-        list.insert(
-          0,
-          MaintenanceLog(
-            logId: 'LOG-$_localLogSequence',
-            previousStatus: previousStatus,
-            newStatus: updated.status,
-            note: 'Status updated from equipment configuration.',
-            technicianName: technicianName,
-            createdAt: now,
-          ),
-        );
+      final orgEq = _localOrgEquipment(orgId);
+      final existing = orgEq[normalizedId];
+      if (existing == null) {
+        throw StateError('Asset "$normalizedId" not found.');
       }
+      orgEq[normalizedId] = existing.copyWith(
+        name: updated.name,
+        roomLocation: updated.roomLocation,
+        status: updated.status,
+        lastInspectedAt: now,
+        updatedByUid: actor.uid,
+        updatedByName: actor.fullName,
+        updatedByStaffId: actor.staffId,
+        updatedByRole: actor.role,
+      );
+      _localLogSequence++;
+      _localOrgLogs(orgId).insert(
+        0,
+        MaintenanceLog(
+          logId: 'LOG-$_localLogSequence',
+          orgId: orgId,
+          assetId: normalizedId,
+          equipmentName: updated.name,
+          actionType: MaintenanceActionType.metadataUpdate,
+          previousStatus: previousStatus,
+          newStatus: updated.status,
+          note: cleanNote,
+          performedByUid: actor.uid,
+          performedByName: actor.fullName,
+          performedByStaffId: actor.staffId,
+          performedByRole: actor.role,
+          createdAt: now,
+        ),
+      );
       _notifyLocalListeners();
       return;
     }
 
     final batch = _firestore.batch();
-    final equipmentDoc = _equipmentRef.doc(normalizedId);
+    final equipmentDoc = _equipmentRef(orgId).doc(normalizedId);
+    final logDoc = _logsRef(orgId).doc();
+
     batch.update(equipmentDoc, <String, dynamic>{
-      'name': updated.name,
-      'roomLocation': updated.roomLocation,
+      'name': updated.name.trim(),
+      'roomLocation': updated.roomLocation.trim(),
       'status': updated.status.label,
       'lastInspectedAt': FieldValue.serverTimestamp(),
-      'updatedBy': technicianName,
+      'updatedByUid': actor.uid,
+      'updatedByName': actor.fullName,
+      'updatedByStaffId': actor.staffId,
+      'updatedByRole': actor.role.value,
     });
 
-    if (statusChanged) {
-      final logDoc = _logsRef(normalizedId).doc();
-      batch.set(logDoc, <String, dynamic>{
-        'logId': logDoc.id,
-        'previousStatus': previousStatus.label,
-        'newStatus': updated.status.label,
-        'note': 'Status updated from equipment configuration.',
-        'technicianName': technicianName,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    }
+    batch.set(
+      logDoc,
+      MaintenanceLog(
+        logId: logDoc.id,
+        orgId: orgId,
+        assetId: normalizedId,
+        equipmentName: updated.name,
+        actionType: MaintenanceActionType.metadataUpdate,
+        previousStatus: previousStatus,
+        newStatus: updated.status,
+        note: cleanNote,
+        performedByUid: actor.uid,
+        performedByName: actor.fullName,
+        performedByStaffId: actor.staffId,
+        performedByRole: actor.role,
+        createdAt: now,
+      ).toMap(useServerTimestamp: true),
+    );
 
     await batch.commit();
   }
 
-  /// Atomically updates `equipment/{assetId}` and inserts a new document in
-  /// `equipment/{assetId}/maintenance_logs/{logId}` in a single `WriteBatch`.
-  Future<void> logInspectionAtomic({
+  /// Admin-only soft archive or restore of an equipment record with an audit log entry.
+  Future<void> setEquipmentArchived({
+    required String orgId,
     required String assetId,
+    required bool archived,
+    required ActorSnapshot actor,
+  }) async {
+    if (!actor.role.canArchiveEquipment) {
+      throw StateError('Only admins can archive or restore equipment.');
+    }
+
+    final normalizedId = Equipment.normalizeAssetId(assetId);
+    final existing = await getEquipmentById(orgId, normalizedId);
+    if (existing == null) {
+      throw StateError('Asset "$normalizedId" not found.');
+    }
+
+    final now = DateTime.now();
+    final note = archived
+        ? 'Asset archived by administrator.'
+        : 'Asset restored from archive by administrator.';
+
+    if (_useLocalFallback) {
+      _localOrgEquipment(orgId)[normalizedId] = existing.copyWith(
+        isArchived: archived,
+        lastInspectedAt: now,
+        updatedByUid: actor.uid,
+        updatedByName: actor.fullName,
+        updatedByStaffId: actor.staffId,
+        updatedByRole: actor.role,
+      );
+      _localLogSequence++;
+      _localOrgLogs(orgId).insert(
+        0,
+        MaintenanceLog(
+          logId: 'LOG-$_localLogSequence',
+          orgId: orgId,
+          assetId: normalizedId,
+          equipmentName: existing.name,
+          actionType: MaintenanceActionType.metadataUpdate,
+          previousStatus: existing.status,
+          newStatus: existing.status,
+          note: note,
+          performedByUid: actor.uid,
+          performedByName: actor.fullName,
+          performedByStaffId: actor.staffId,
+          performedByRole: actor.role,
+          createdAt: now,
+        ),
+      );
+      _notifyLocalListeners();
+      return;
+    }
+
+    final batch = _firestore.batch();
+    final equipmentDoc = _equipmentRef(orgId).doc(normalizedId);
+    final logDoc = _logsRef(orgId).doc();
+
+    batch.update(equipmentDoc, <String, dynamic>{
+      'isArchived': archived,
+      'lastInspectedAt': FieldValue.serverTimestamp(),
+      'updatedByUid': actor.uid,
+      'updatedByName': actor.fullName,
+      'updatedByStaffId': actor.staffId,
+      'updatedByRole': actor.role.value,
+    });
+
+    batch.set(
+      logDoc,
+      MaintenanceLog(
+        logId: logDoc.id,
+        orgId: orgId,
+        assetId: normalizedId,
+        equipmentName: existing.name,
+        actionType: MaintenanceActionType.metadataUpdate,
+        previousStatus: existing.status,
+        newStatus: existing.status,
+        note: note,
+        performedByUid: actor.uid,
+        performedByName: actor.fullName,
+        performedByStaffId: actor.staffId,
+        performedByRole: actor.role,
+        createdAt: now,
+      ).toMap(useServerTimestamp: true),
+    );
+
+    await batch.commit();
+  }
+
+  /// Atomically updates `organizations/{orgId}/equipment/{assetId}` and inserts
+  /// an immutable document in `organizations/{orgId}/maintenance_logs/{logId}`.
+  Future<void> logInspectionAtomic({
+    required String orgId,
+    required String assetId,
+    required String equipmentName,
     required EquipmentStatus previousStatus,
     required EquipmentStatus newStatus,
     required String note,
-    required String technicianName,
+    required ActorSnapshot actor,
   }) async {
     final normalizedId = Equipment.normalizeAssetId(assetId);
     final cleanNote = note.trim();
-    final cleanTech = technicianName.trim();
+    if (newStatus.requiresNote && cleanNote.isEmpty) {
+      throw ArgumentError(
+        'Descriptive notes are required for ${newStatus.label} status.',
+      );
+    }
+    final resolvedNote = cleanNote.isEmpty
+        ? 'Routine inspection completed; status confirmed ${newStatus.label}.'
+        : cleanNote;
+    final now = DateTime.now();
 
     if (_useLocalFallback) {
-      final current = _localEquipment[normalizedId];
+      final orgEq = _localOrgEquipment(orgId);
+      final current = orgEq[normalizedId];
       if (current == null) {
         throw StateError('Asset "$normalizedId" not found.');
       }
-      final now = DateTime.now();
       _localLogSequence++;
       final logEntry = MaintenanceLog(
         logId: 'LOG-$_localLogSequence',
+        orgId: orgId,
+        assetId: normalizedId,
+        equipmentName: equipmentName,
+        actionType: MaintenanceActionType.inspection,
         previousStatus: previousStatus,
         newStatus: newStatus,
-        note: cleanNote.isEmpty
-            ? 'Routine inspection completed; status confirmed ${newStatus.label}.'
-            : cleanNote,
-        technicianName: cleanTech,
+        note: resolvedNote,
+        performedByUid: actor.uid,
+        performedByName: actor.fullName,
+        performedByStaffId: actor.staffId,
+        performedByRole: actor.role,
         createdAt: now,
       );
 
-      _localEquipment[normalizedId] = current.copyWith(
+      orgEq[normalizedId] = current.copyWith(
         status: newStatus,
         lastInspectedAt: now,
-        updatedBy: cleanTech,
+        updatedByUid: actor.uid,
+        updatedByName: actor.fullName,
+        updatedByStaffId: actor.staffId,
+        updatedByRole: actor.role,
       );
-      final logs = _localLogs.putIfAbsent(
-        normalizedId,
-        () => <MaintenanceLog>[],
-      );
-      logs.insert(0, logEntry);
+      _localOrgLogs(orgId).insert(0, logEntry);
       _notifyLocalListeners();
       return;
     }
 
     final WriteBatch batch = _firestore.batch();
-    final equipmentDoc = _equipmentRef.doc(normalizedId);
-    final logDoc = _logsRef(normalizedId).doc();
+    final equipmentDoc = _equipmentRef(orgId).doc(normalizedId);
+    final logDoc = _logsRef(orgId).doc();
 
     batch.update(equipmentDoc, <String, dynamic>{
       'status': newStatus.label,
       'lastInspectedAt': FieldValue.serverTimestamp(),
-      'updatedBy': cleanTech,
+      'updatedByUid': actor.uid,
+      'updatedByName': actor.fullName,
+      'updatedByStaffId': actor.staffId,
+      'updatedByRole': actor.role.value,
     });
 
-    batch.set(logDoc, <String, dynamic>{
-      'logId': logDoc.id,
-      'previousStatus': previousStatus.label,
-      'newStatus': newStatus.label,
-      'note': cleanNote.isEmpty
-          ? 'Routine inspection completed; status confirmed ${newStatus.label}.'
-          : cleanNote,
-      'technicianName': cleanTech,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    batch.set(
+      logDoc,
+      MaintenanceLog(
+        logId: logDoc.id,
+        orgId: orgId,
+        assetId: normalizedId,
+        equipmentName: equipmentName,
+        actionType: MaintenanceActionType.inspection,
+        previousStatus: previousStatus,
+        newStatus: newStatus,
+        note: resolvedNote,
+        performedByUid: actor.uid,
+        performedByName: actor.fullName,
+        performedByStaffId: actor.staffId,
+        performedByRole: actor.role,
+        createdAt: now,
+      ).toMap(useServerTimestamp: true),
+    );
 
+    await batch.commit();
+  }
+
+  /// Explicit Admin-only helper that loads 5 sample lab records into an empty
+  /// organization inventory. Stamped with the calling admin's verified identity
+  /// so it satisfies all Firestore Security Rules.
+  Future<void> seedSampleLabData({
+    required String orgId,
+    required ActorSnapshot adminActor,
+  }) async {
+    if (!adminActor.role.canManageMembers) {
+      throw StateError('Only admins can load sample facility data.');
+    }
+
+    if (_useLocalFallback) {
+      _initLocalSeedData();
+      _notifyLocalListeners();
+      return;
+    }
+
+    final existing = await _equipmentRef(orgId).limit(1).get();
+    if (existing.docs.isNotEmpty) return;
+
+    final sampleAssets = <({
+      String assetId,
+      String name,
+      String room,
+      EquipmentStatus status,
+      String note,
+    })>[
+      (
+        assetId: 'PC-01',
+        name: 'Digital Storage Oscilloscope',
+        room: 'Lab Room B-204',
+        status: EquipmentStatus.needsService,
+        note:
+            'Channel 2 trigger drifts above 50 MHz. Flagged for probe recalibration.',
+      ),
+      (
+        assetId: 'HV-04',
+        name: 'High-Voltage Test Bench',
+        room: 'Lab Room A-102',
+        status: EquipmentStatus.broken,
+        note: 'Main isolation breaker trips under 240V load; tagged out.',
+      ),
+      (
+        assetId: 'SC-03',
+        name: 'Chemical Fume Hood Exhaust',
+        room: 'Chem Lab B-208',
+        status: EquipmentStatus.broken,
+        note: 'Airflow sensor alarm triggered; exhaust blower belt worn.',
+      ),
+      (
+        assetId: 'AC-01',
+        name: 'HVAC Chiller Unit',
+        room: 'Mechanical Bay 1',
+        status: EquipmentStatus.working,
+        note: 'Coolant pressure and compressor amperage within nominal range.',
+      ),
+      (
+        assetId: 'PR-02',
+        name: 'Industrial 3D Resin Printer',
+        room: 'Fab Lab C-110',
+        status: EquipmentStatus.working,
+        note: 'UV matrix calibrated and FEP film inspected.',
+      ),
+    ];
+
+    final now = DateTime.now();
+    final batch = _firestore.batch();
+    for (final item in sampleAssets) {
+      final equipmentDoc = _equipmentRef(orgId).doc(item.assetId);
+      final logDoc = _logsRef(orgId).doc();
+      batch.set(
+        equipmentDoc,
+        Equipment(
+          assetId: item.assetId,
+          orgId: orgId,
+          name: item.name,
+          roomLocation: item.room,
+          status: item.status,
+          lastInspectedAt: now,
+          updatedByUid: adminActor.uid,
+          updatedByName: adminActor.fullName,
+          updatedByStaffId: adminActor.staffId,
+          updatedByRole: adminActor.role,
+          createdAt: now,
+          createdByUid: adminActor.uid,
+        ).toMap(useServerTimestamps: true),
+      );
+      batch.set(
+        logDoc,
+        MaintenanceLog(
+          logId: logDoc.id,
+          orgId: orgId,
+          assetId: item.assetId,
+          equipmentName: item.name,
+          actionType: MaintenanceActionType.commissioning,
+          previousStatus: item.status,
+          newStatus: item.status,
+          note: item.note,
+          performedByUid: adminActor.uid,
+          performedByName: adminActor.fullName,
+          performedByStaffId: adminActor.staffId,
+          performedByRole: adminActor.role,
+          createdAt: now,
+        ).toMap(useServerTimestamp: true),
+      );
+    }
     await batch.commit();
   }
 

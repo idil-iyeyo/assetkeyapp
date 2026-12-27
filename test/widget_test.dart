@@ -7,10 +7,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nfc_manager/ndef_record.dart';
 
 import 'package:assetkeyapp/main.dart';
+import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
 import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/models/maintenance_log.dart';
+import 'package:assetkeyapp/models/org_member.dart';
+import 'package:assetkeyapp/screens/account_gate_screen.dart';
+import 'package:assetkeyapp/screens/activity_feed_screen.dart';
 import 'package:assetkeyapp/screens/add_edit_equipment_screen.dart';
+import 'package:assetkeyapp/screens/admin_members_screen.dart';
 import 'package:assetkeyapp/screens/equipment_details_screen.dart';
 import 'package:assetkeyapp/screens/login_screen.dart';
 import 'package:assetkeyapp/screens/main_shell_screen.dart';
@@ -30,19 +35,42 @@ void main() {
   });
 
   group('Domain models & NDEF encoding', () {
-    test('Equipment, MaintenanceLog, and AppUser round-trip and normalize IDs', () {
+    test('Equipment, MaintenanceLog, AppUser, and OrgMember round-trip and normalize IDs', () {
       final now = DateTime(2026, 6, 15, 10, 30);
 
       final user = AppUser(
         uid: 'u-104',
-        fullName: 'Facility Duty Technician',
+        fullName: 'Ali Rahman',
         staffId: 'tech-104',
-        email: 'tech104@facility.local',
+        email: 'TECH104@facility.local',
         createdAt: now,
       );
-      final userDecoded = AppUser.fromMap(user.toMap(), uid: 'u-104');
+      final userMap = user.toMap();
+      expect(userMap.containsKey('role'), isFalse);
+      expect(userMap.containsKey('status'), isFalse);
+      final userDecoded = AppUser.fromMap(userMap, uid: 'u-104');
       expect(userDecoded.staffId, 'TECH-104');
-      expect(userDecoded.role, 'technician');
+      expect(userDecoded.email, 'tech104@facility.local');
+      expect(userDecoded.activeOrgId, AppConfig.defaultOrgId);
+
+      final member = OrgMember(
+        uid: 'u-104',
+        orgId: AppConfig.defaultOrgId,
+        fullName: 'Ali Rahman',
+        staffId: 'tech-104',
+        email: 'tech104@facility.local',
+        role: MemberRole.admin,
+        status: MembershipStatus.approved,
+        requestedAt: now,
+      );
+      final pendingMap = member.toCreatePendingMap();
+      expect(pendingMap.length, 13);
+      expect(pendingMap['role'], 'technician');
+      expect(pendingMap['status'], 'pending');
+      expect(pendingMap['reviewedAt'], isNull);
+
+      final actor = member.toActorSnapshot();
+      expect(actor.displayLabel, 'Ali Rahman · TECH-104');
 
       final eq = Equipment(
         assetId: '  pc-01  ',
@@ -50,24 +78,40 @@ void main() {
         roomLocation: 'Lab Room B-204',
         status: EquipmentStatus.needsService,
         lastInspectedAt: now,
-        updatedBy: 'TECH-104',
+        updatedByUid: 'u-104',
+        updatedByName: 'Ali Rahman',
+        updatedByStaffId: 'tech-104',
+        updatedByRole: MemberRole.technician,
       );
       expect(eq.assetId, 'PC-01');
       final eqDecoded = Equipment.fromMap(eq.toMap(), docId: 'PC-01');
       expect(eqDecoded.assetId, 'PC-01');
       expect(eqDecoded.status, EquipmentStatus.needsService);
+      expect(eqDecoded.updatedByStaffId, 'TECH-104');
+      expect(eqDecoded.updatedByName, 'Ali Rahman');
+      expect(eqDecoded.updatedByRole, MemberRole.technician);
+      expect(eqDecoded.isArchived, isFalse);
 
       final log = MaintenanceLog(
         logId: 'LOG-100',
+        assetId: 'pc-01',
+        equipmentName: 'Digital Storage Oscilloscope',
+        actionType: MaintenanceActionType.inspection,
         previousStatus: EquipmentStatus.working,
         newStatus: EquipmentStatus.broken,
         note: 'Isolation breaker tripped.',
-        technicianName: 'TECH-104',
+        performedByUid: 'u-104',
+        performedByName: 'Ali Rahman',
+        performedByStaffId: 'tech-104',
+        performedByRole: MemberRole.technician,
         createdAt: now,
       );
       final logDecoded = MaintenanceLog.fromMap(log.toMap(), docId: 'LOG-100');
+      expect(logDecoded.assetId, 'PC-01');
       expect(logDecoded.previousStatus, EquipmentStatus.working);
       expect(logDecoded.newStatus, EquipmentStatus.broken);
+      expect(logDecoded.performedByStaffId, 'TECH-104');
+      expect(logDecoded.performedByRole, MemberRole.technician);
       expect(logDecoded.transitionLabel, 'Working -> Broken');
     });
 
@@ -106,6 +150,12 @@ void main() {
           Uri.parse('https://assetkey.web.app/asset/sc-03'),
         ),
         'SC-03',
+      );
+      expect(
+        DeepLinkService.extractOrgIdFromUri(
+          Uri.parse('https://assetkey.web.app/?org=ACME-LAB&asset=PC-01'),
+        ),
+        'acme-lab',
       );
     });
 
@@ -376,7 +426,7 @@ void main() {
         expect(find.text('SC-03'), findsOneWidget);
         await tester.drag(find.text('HV-04'), const Offset(0, -300));
         await tester.pumpAndSettle();
-        expect(find.text('PC-01'), findsOneWidget);
+        expect(find.text('PC-01'), findsWidgets);
 
         // Switch to Screen 05: Equipment Directory via BottomNavigationBar
         await tester.tap(find.text('Directory'));
@@ -461,7 +511,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(LoginScreen), findsOneWidget);
 
-        // Navigate to Screen 03: RegisterScreen
+        // Screen 03: RegisterScreen enforces 2-stage gate before MainShellScreen
+        await tester.ensureVisible(find.text('Register Technician Account'));
         await tester.tap(find.text('Register Technician Account'));
         await tester.pumpAndSettle();
         expect(find.byType(RegisterScreen), findsOneWidget);
@@ -486,9 +537,51 @@ void main() {
         await tester.tap(find.text('Create Account'));
         await tester.pumpAndSettle();
 
+        // Stage 1: blocked on AccountGateScreen (Email Verification required)
+        expect(find.byType(AccountGateScreen), findsOneWidget);
+        expect(find.byType(MainShellScreen), findsNothing);
+        expect(find.text('Verify Your Email Address'), findsOneWidget);
+
+        // Simulate Stage 1 email verification -> moves to Stage 2 Pending Approval
+        await tester.ensureVisible(find.text('Verify Email (Sandbox)'));
+        await tester.tap(find.text('Verify Email (Sandbox)'));
+        await tester.pumpAndSettle();
+        expect(find.text('Awaiting Admin Approval'), findsOneWidget);
+        expect(find.byType(MainShellScreen), findsNothing);
+
+        // Sign out and sign in as Admin to approve TECH-205
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Sign Out'));
+        await tester.tap(find.text('Sign Out'));
+        await tester.pumpAndSettle();
+        expect(find.byType(LoginScreen), findsOneWidget);
+
+        await tester.tap(find.text('ADMIN-001'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
         expect(find.byType(MainShellScreen), findsOneWidget);
 
-        // Open Screen 06: NfcScanSheet from center bottom Scan button -> tap Add New Asset
+        // Open Team & Approvals and approve Shift Reliability Engineer (TECH-205)
+        await tester.tap(find.byTooltip('Team & Approvals'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AdminMembersScreen), findsOneWidget);
+        expect(find.text('TECH-205'), findsOneWidget);
+        final approveBtnFor205 = find.widgetWithText(ElevatedButton, 'Approve').first;
+        await tester.tap(approveBtnFor205);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Approve'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Return to dashboard and open Screen 06: NfcScanSheet -> Add New Asset
+        await tester.pageBack();
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Scan'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
@@ -536,18 +629,22 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('OSC-09'), findsOneWidget);
 
-        // Switch to Screen 10: ProfileScreen via top-right Profile icon -> verify TECH-205, SDG 9, and Sign Out
+        // Switch to Screen 10: ProfileScreen via top-right Profile icon -> verify ADMIN-001, SDG 9, and Sign Out
         await tester.pump(const Duration(seconds: 5));
         await tester.tap(find.byTooltip('Technician Profile'));
         await tester.pumpAndSettle();
         expect(find.byType(ProfileScreen), findsOneWidget);
-        expect(find.text('TECH-205'), findsOneWidget);
+        expect(find.text('ADMIN-001'), findsOneWidget);
+        expect(find.text('Team & Pending Approvals'), findsOneWidget);
         expect(find.text('SDG 9 Infrastructure Alignment'), findsOneWidget);
         expect(find.textContaining('TARGET 9.1'), findsOneWidget);
         expect(find.textContaining('TARGET 9.4'), findsOneWidget);
 
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
         await tester.drag(find.byType(ProfileScreen), const Offset(0, -300));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Sign Out'));
         await tester.tap(find.text('Sign Out'));
         await tester.pumpAndSettle();
         expect(find.text('Sign Out?'), findsOneWidget);
@@ -800,6 +897,202 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Equipment Directory'), findsOneWidget);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Cross-user accountability: User A update is visible to User B with verified actor details',
+      (WidgetTester tester) async {
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+        final nfcService = NfcService();
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: nfcService,
+            firebaseConfigured: false,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+
+        // Sign in as User A (Ali Rahman · TECH-104)
+        await tester.tap(find.text('AUTOFILL'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        // Update AC-01 from Working -> Needs Service
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('AC-01'));
+        await tester.tap(find.text('AC-01'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Update Status / Log Issue'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Needs Service'));
+        await tester.tap(find.text('Needs Service'));
+        await tester.pump();
+        await tester.enterText(
+          find.byType(TextFormField),
+          'Chiller bearing vibration detected during night check.',
+        );
+        await tester.ensureVisible(find.text('Save Log Entry'));
+        await tester.tap(find.text('Save Log Entry'));
+        await tester.pumpAndSettle();
+
+        // Sign out User A
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 5));
+        await tester.drag(find.byType(ProfileScreen), const Offset(0, -300));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Sign Out'));
+        await tester.tap(find.text('Sign Out'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Sign Out'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(LoginScreen), findsOneWidget);
+
+        // Sign in as User B (Siti Nurhaliza · TECH-208)
+        await tester.tap(find.text('TECH-208'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        // Verify User B sees User A's update in the live Facility Activity Feed
+        await tester.tap(find.byTooltip('Facility Activity Feed'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ActivityFeedScreen), findsOneWidget);
+        expect(
+          find.text('Chiller bearing vibration detected during night check.'),
+          findsOneWidget,
+        );
+        expect(find.text('Ali Rahman · TECH-104'), findsWidgets);
+        expect(find.text('TECHNICIAN'), findsWidgets);
+
+        // Tapping the log opens AC-01 Details showing User A's attribution
+        await tester.tap(
+          find.text('Chiller bearing vibration detected during night check.'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(EquipmentDetailsScreen), findsOneWidget);
+        expect(find.text('Ali Rahman · TECH-104'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'RBAC: Viewer role is read-only and Admin suspension blocks access with reason',
+      (WidgetTester tester) async {
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+        final nfcService = NfcService();
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: nfcService,
+            firebaseConfigured: false,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+
+        // Sign in as Viewer (Hana Tan · AUD-001)
+        await tester.tap(find.text('AUD-001 (Viewer)'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        // Directory has no "+ Add Asset" FAB
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
+        expect(find.text('Add Asset'), findsNothing);
+
+        // Equipment Details hides Edit/Update actions and displays READ-ONLY badge
+        await tester.ensureVisible(find.text('PC-01'));
+        await tester.tap(find.text('PC-01'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Edit Equipment'), findsNothing);
+        expect(find.text('Update Status / Log Issue'), findsNothing);
+        expect(find.text('READ-ONLY ACCESS // VIEWER ROLE'), findsOneWidget);
+
+        // Sign out Viewer -> Admin suspends TECH-208 -> TECH-208 is locked out
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(ProfileScreen), const Offset(0, -300));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Sign Out'));
+        await tester.tap(find.text('Sign Out'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Sign Out'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('ADMIN-001'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Team & Approvals'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('Active ('));
+        await tester.pumpAndSettle();
+
+        // Suspend first active non-admin card (TECH-208 / TECH-104)
+        final suspendBtn = find.widgetWithText(OutlinedButton, 'Suspend').first;
+        await tester.ensureVisible(suspendBtn);
+        await tester.tap(suspendBtn);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          'Badge expired pending safety renewal.',
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Suspend'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Check Inactive tab shows suspended account with reason
+        await tester.tap(find.textContaining('Inactive ('));
+        await tester.pumpAndSettle();
+        expect(find.text('SUSPENDED'), findsOneWidget);
+        expect(
+          find.textContaining('Badge expired pending safety renewal.'),
+          findsOneWidget,
+        );
       },
     );
   });

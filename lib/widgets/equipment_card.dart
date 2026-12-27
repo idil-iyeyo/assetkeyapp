@@ -131,7 +131,7 @@ class EquipmentCard extends StatelessWidget {
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      '${_timestampFormat.format(equipment.lastInspectedAt)} · ${equipment.updatedBy}',
+                      '${_timestampFormat.format(equipment.lastInspectedAt)} · ${equipment.updatedByCompact}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.mono(

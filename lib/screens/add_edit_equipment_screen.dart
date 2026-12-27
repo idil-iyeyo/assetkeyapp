@@ -63,8 +63,17 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
     if (form == null || !form.validate()) return;
 
     final equipmentProvider = context.read<EquipmentProvider>();
-    final authUser = context.read<AuthProvider>().currentUser;
-    final technicianName = authUser?.staffId ?? 'TECH-000';
+    final auth = context.read<AuthProvider>();
+    final actor = auth.currentActor;
+    if (!auth.canManageEquipment || actor == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('PERMISSION DENIED: Verified writer role required.'),
+        ),
+      );
+      return;
+    }
     final normalizedId = Equipment.normalizeAssetId(_assetIdController.text);
 
     try {
@@ -74,12 +83,15 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
           name: _nameController.text.trim(),
           roomLocation: _roomController.text.trim(),
           status: _selectedStatus,
-          updatedBy: technicianName,
+          updatedByUid: actor.uid,
+          updatedByName: actor.fullName,
+          updatedByStaffId: actor.staffId,
+          updatedByRole: actor.role,
         );
         await equipmentProvider.updateEquipment(
           updated: updated,
           previousStatus: existing.status,
-          technicianName: technicianName,
+          actor: actor,
         );
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -104,7 +116,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
         name: _nameController.text.trim(),
         roomLocation: _roomController.text.trim(),
         initialStatus: _selectedStatus,
-        technicianName: technicianName,
+        actor: actor,
       );
 
       if (!mounted) return;

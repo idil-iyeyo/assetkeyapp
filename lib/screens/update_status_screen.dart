@@ -42,17 +42,27 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
     final form = _formKey.currentState;
     if (form == null || !form.validate()) return;
 
-    final authUser = context.read<AuthProvider>().currentUser;
-    final technicianLabel = authUser?.staffId ?? 'TECH-000';
+    final auth = context.read<AuthProvider>();
+    final actor = auth.currentActor;
+    if (!auth.canLogMaintenance || actor == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('PERMISSION DENIED: Verified writer role required.'),
+        ),
+      );
+      return;
+    }
     final equipmentProvider = context.read<EquipmentProvider>();
 
     try {
       await equipmentProvider.logInspection(
         assetId: widget.equipment.assetId,
+        equipmentName: widget.equipment.name,
         previousStatus: widget.equipment.status,
         newStatus: _selectedStatus,
         note: _noteController.text.trim(),
-        technicianName: technicianLabel,
+        actor: actor,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

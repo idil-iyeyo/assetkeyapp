@@ -1,75 +1,13 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
 
-import 'package:assetkeyapp/models/app_user.dart';
-import 'package:assetkeyapp/providers/auth_provider.dart';
-import 'package:assetkeyapp/screens/login_screen.dart';
-import 'package:assetkeyapp/screens/main_shell_screen.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 
-/// Screen 01: Industrial Splash Screen with custom geometric Key + NFC logo and auth check.
-class SplashScreen extends StatefulWidget {
+/// Screen 01: Industrial Splash Screen rendered while [AuthGateRouter] verifies
+/// Firebase Auth and organization membership status.
+class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
-
-  @override
-  State<SplashScreen> createState() => _SplashScreenState();
-}
-
-class _SplashScreenState extends State<SplashScreen> {
-  StreamSubscription<AppUser?>? _authSub;
-  bool _navigated = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _resolveInitialRoute();
-  }
-
-  Future<void> _resolveInitialRoute() async {
-    final authProvider = context.read<AuthProvider>();
-    final completer = Completer<AppUser?>();
-
-    _authSub = authProvider.authStateChanges().listen(
-      (user) {
-        if (!completer.isCompleted) {
-          completer.complete(user);
-        }
-      },
-      onError: (_) {
-        if (!completer.isCompleted) {
-          completer.complete(null);
-        }
-      },
-    );
-
-    final results = await Future.wait<Object?>([
-      completer.future,
-      Future<void>.delayed(const Duration(milliseconds: 350)),
-    ]);
-
-    if (!mounted || _navigated) return;
-    _navigated = true;
-    unawaited(_authSub?.cancel());
-
-    final signedInUser = results.first as AppUser?;
-    final destination = signedInUser != null
-        ? const MainShellScreen()
-        : const LoginScreen();
-
-    if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => destination),
-    );
-  }
-
-  @override
-  void dispose() {
-    _authSub?.cancel();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -201,7 +139,6 @@ class _AssetKeyLogoPainter extends CustomPainter {
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.butt;
 
-    // Octagonal / squared key bow on left
     final bowRect = Rect.fromLTWH(
       size.width * 0.16,
       size.height * 0.36,
@@ -210,7 +147,6 @@ class _AssetKeyLogoPainter extends CustomPainter {
     );
     canvas.drawRect(bowRect, slateStroke);
 
-    // Keyhole inner cutout
     final innerRect = Rect.fromLTWH(
       size.width * 0.23,
       size.height * 0.45,
@@ -219,7 +155,6 @@ class _AssetKeyLogoPainter extends CustomPainter {
     );
     canvas.drawRect(innerRect, slateStroke);
 
-    // Horizontal key shaft + bitting teeth
     final shaftY = size.height * 0.50;
     final shaftStartX = size.width * 0.40;
     final shaftEndX = size.width * 0.72;
@@ -239,7 +174,6 @@ class _AssetKeyLogoPainter extends CustomPainter {
       slateStroke,
     );
 
-    // 3 sharp NFC wave arcs radiating from the key tip
     final waveOrigin = Offset(size.width * 0.62, size.height * 0.36);
     for (var i = 0; i < 3; i++) {
       final radius = 10.0 + (i * 8.0);
