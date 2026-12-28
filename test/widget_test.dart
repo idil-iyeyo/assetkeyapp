@@ -115,6 +115,17 @@ void main() {
       expect(logDecoded.transitionLabel, 'Working -> Broken');
     });
 
+    test('AppConfig defines valid HTTPS GitHub Releases APK download URL', () {
+      expect(AppConfig.androidApkFileName, 'assetkey-release.apk');
+      expect(
+        AppConfig.androidApkDownloadUrl,
+        'https://github.com/idil-iyeyo/assetkeyapp/releases/latest/download/assetkey-release.apk',
+      );
+      final uri = Uri.parse(AppConfig.androidApkDownloadUrl);
+      expect(uri.scheme, 'https');
+      expect(uri.host, 'github.com');
+    });
+
     test('NfcService encodes and decodes NDEF RTD-Text records in uppercase', () {
       final nfcService = NfcService();
       final record = nfcService.encodeNdefTextRecord(' pc-01 ');

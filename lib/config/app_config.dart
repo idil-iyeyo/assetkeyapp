@@ -20,4 +20,9 @@ abstract final class AppConfig {
   static final RegExp assetIdPattern = RegExp(r'^[A-Z0-9._-]{1,64}$');
   static final RegExp orgIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{1,63}$');
   static final RegExp emailPattern = RegExp(r'^[\w\.-]+@[\w\.-]+\.\w{2,}$');
+
+  // Android APK distribution via GitHub Releases (Firebase Spark blocks .apk)
+  static const String androidApkFileName = 'assetkey-release.apk';
+  static const String androidApkDownloadUrl =
+      'https://github.com/idil-iyeyo/assetkeyapp/releases/latest/download/$androidApkFileName';
 }
