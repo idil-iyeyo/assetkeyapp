@@ -843,7 +843,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
               controller: _controller,
               maxLength: AppConfig.maxStatusReasonLength,
               maxLines: 3,
-              style: AppTypography.body(fontSize: 14),
+              style: AppTypography.body(fontSize: 16),
               decoration: const InputDecoration(
                 labelText: 'Reason (Optional)',
                 hintText: 'Add context shown to the worker...',
@@ -927,7 +927,9 @@ class _EditMemberDetailsDialogState extends State<_EditMemberDetailsDialog> {
             children: [
               TextFormField(
                 controller: _nameController,
+                textInputAction: TextInputAction.next,
                 textCapitalization: TextCapitalization.words,
+                style: AppTypography.body(fontSize: 16),
                 decoration: const InputDecoration(
                   labelText: 'Full Name',
                   hintText: 'e.g., Ali Rahman',
@@ -944,9 +946,11 @@ class _EditMemberDetailsDialogState extends State<_EditMemberDetailsDialog> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _staffIdController,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _submit(),
                 inputFormatters: [UpperCaseTextFormatter()],
                 style: AppTypography.mono(
-                  fontSize: 14,
+                  fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
                 decoration: const InputDecoration(

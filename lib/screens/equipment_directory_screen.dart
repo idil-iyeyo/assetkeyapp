@@ -154,7 +154,7 @@ class _EquipmentDirectoryScreenState extends State<EquipmentDirectoryScreen> {
                   onChanged: provider.setSearchQuery,
                   onSubmitted: _handleHidSubmit,
                   style: AppTypography.mono(
-                    fontSize: 14,
+                    fontSize: 16,
                     fontWeight: FontWeight.w600,
                   ),
                   decoration: InputDecoration(

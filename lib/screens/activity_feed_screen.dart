@@ -74,7 +74,7 @@ class _ActivityFeedScreenState extends State<ActivityFeedScreen> {
                     TextField(
                       controller: _searchController,
                       onChanged: provider.setActivitySearchQuery,
-                      style: AppTypography.body(fontSize: 14),
+                      style: AppTypography.body(fontSize: 16),
                       decoration: InputDecoration(
                         labelText: 'Search activity logs',
                         hintText:

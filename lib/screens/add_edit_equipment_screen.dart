@@ -231,7 +231,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                         textInputAction: TextInputAction.next,
                         inputFormatters: [UpperCaseTextFormatter()],
                         style: AppTypography.mono(
-                          fontSize: 15,
+                          fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),
                         decoration: InputDecoration(
@@ -259,7 +259,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                       TextFormField(
                         controller: _nameController,
                         textInputAction: TextInputAction.next,
-                        style: AppTypography.body(fontSize: 15),
+                        style: AppTypography.body(fontSize: 16),
                         decoration: const InputDecoration(
                           labelText: 'Equipment Name',
                           hintText: 'e.g., Digital Storage Oscilloscope',
@@ -281,7 +281,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                       TextFormField(
                         controller: _roomController,
                         textInputAction: TextInputAction.done,
-                        style: AppTypography.body(fontSize: 15),
+                        style: AppTypography.body(fontSize: 16),
                         decoration: const InputDecoration(
                           labelText: 'Room Location',
                           hintText: 'e.g., Lab Room B-204',
@@ -333,7 +333,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                           maxLength: AppConfig.maxNoteLength,
                           minLines: 2,
                           maxLines: 4,
-                          style: AppTypography.body(fontSize: 14),
+                          style: AppTypography.body(fontSize: 16),
                           decoration: const InputDecoration(
                             labelText: 'Edit / Audit Note (Optional)',
                             hintText:

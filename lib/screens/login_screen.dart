@@ -192,7 +192,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               autofillHints: const [AutofillHints.email],
                               onChanged: (_) =>
                                   context.read<AuthProvider>().clearError(),
-                              style: AppTypography.body(fontSize: 15),
+                              style: AppTypography.body(fontSize: 16),
                               decoration: const InputDecoration(
                                 labelText: 'Email Address',
                                 hintText: 'tech104@facility.local',
@@ -218,7 +218,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               onChanged: (_) =>
                                   context.read<AuthProvider>().clearError(),
                               onFieldSubmitted: (_) => _submitSignIn(),
-                              style: AppTypography.body(fontSize: 15),
+                              style: AppTypography.body(fontSize: 16),
                               decoration: InputDecoration(
                                 labelText: 'Password',
                                 hintText: 'Minimum 6 characters',

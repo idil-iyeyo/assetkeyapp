@@ -1313,5 +1313,62 @@ void main() {
         expect(find.text('Archived (0)'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Edit Profile dialog inputs enforce >= 16px font size on mobile viewport (prevents iOS auto-zoom)',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+        final nfcService = NfcService();
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: nfcService,
+            firebaseConfigured: false,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('ADMIN-001'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ProfileScreen), findsOneWidget);
+
+        await tester.tap(find.text('Edit Profile'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final editableTexts = tester
+            .widgetList<EditableText>(
+              find.descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .toList();
+        expect(editableTexts, hasLength(2));
+        for (final field in editableTexts) {
+          expect(
+            field.style.fontSize,
+            greaterThanOrEqualTo(16.0),
+          );
+        }
+      },
+    );
   });
 }

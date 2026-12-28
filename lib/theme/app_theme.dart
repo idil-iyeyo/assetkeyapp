@@ -186,6 +186,10 @@ abstract final class AppTheme {
       bodyColor: AppColors.primaryText,
       displayColor: AppColors.primaryText,
     );
+    final textTheme = baseTextTheme.copyWith(
+      bodyLarge: (baseTextTheme.bodyLarge ?? AppTypography.body(fontSize: 16))
+          .copyWith(fontSize: 16),
+    );
 
     const colorScheme = ColorScheme.light(
       primary: AppColors.primarySlate,
@@ -217,7 +221,7 @@ abstract final class AppTheme {
             platform: const _MinimalFadePageTransitionsBuilder(),
         },
       ),
-      textTheme: baseTextTheme,
+      textTheme: textTheme,
       appBarTheme: AppBarThemeData(
         backgroundColor: AppColors.appBackground,
         foregroundColor: AppColors.primaryText,

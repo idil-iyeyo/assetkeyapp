@@ -211,7 +211,7 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
                   minLines: 4,
                   maxLines: 6,
                   textInputAction: TextInputAction.newline,
-                  style: AppTypography.body(fontSize: 14),
+                  style: AppTypography.body(fontSize: 16),
                   decoration: InputDecoration(
                     alignLabelWithHint: true,
                     hintText: noteRequired

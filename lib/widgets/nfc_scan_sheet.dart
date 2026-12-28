@@ -506,7 +506,7 @@ class _NfcScanSheetState extends State<NfcScanSheet>
                   },
                   onSubmitted: (_) => _submitManualLookup(),
                   style: AppTypography.mono(
-                    fontSize: 15,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
                   decoration: InputDecoration(

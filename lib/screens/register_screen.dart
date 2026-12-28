@@ -155,7 +155,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               autofillHints: const [AutofillHints.name],
                               onChanged: (_) =>
                                   context.read<AuthProvider>().clearError(),
-                              style: AppTypography.body(fontSize: 15),
+                              style: AppTypography.body(fontSize: 16),
                               decoration: const InputDecoration(
                                 labelText: 'Full Name',
                                 hintText: 'e.g., Facility Duty Engineer',
@@ -180,7 +180,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               onChanged: (_) =>
                                   context.read<AuthProvider>().clearError(),
                               style: AppTypography.mono(
-                                fontSize: 15,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w700,
                               ),
                               decoration: const InputDecoration(
@@ -211,7 +211,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               autofillHints: const [AutofillHints.email],
                               onChanged: (_) =>
                                   context.read<AuthProvider>().clearError(),
-                              style: AppTypography.body(fontSize: 15),
+                              style: AppTypography.body(fontSize: 16),
                               decoration: const InputDecoration(
                                 labelText: 'Email Address',
                                 hintText: 'technician@facility.edu',
@@ -237,7 +237,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               onChanged: (_) =>
                                   context.read<AuthProvider>().clearError(),
                               onFieldSubmitted: (_) => _submitRegister(),
-                              style: AppTypography.body(fontSize: 15),
+                              style: AppTypography.body(fontSize: 16),
                               decoration: InputDecoration(
                                 labelText: 'Password',
                                 hintText: 'Minimum 6 characters',
