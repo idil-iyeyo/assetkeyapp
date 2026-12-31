@@ -8,9 +8,6 @@ import 'package:assetkeyapp/theme/app_theme.dart';
 
 /// Full-screen unauthenticated offline gate shown when a signed-out device
 /// has no active internet connection.
-///
-/// Matches the clean centered offline-phone layout using AssetKey's white
-/// canvas and flat typography, and auto-redirects to Login once online.
 class OfflineGateScreen extends StatefulWidget {
   const OfflineGateScreen({super.key});
 
@@ -39,8 +36,10 @@ class _OfflineGateScreenState extends State<OfflineGateScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Scaffold(
-      backgroundColor: AppColors.appBackground,
+      backgroundColor: palette.appBackground,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -52,11 +51,15 @@ class _OfflineGateScreenState extends State<OfflineGateScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Center(
-                    child: SizedBox(
-                      width: 180,
-                      height: 180,
-                      child: const CustomPaint(
-                        painter: _OfflinePhoneIllustrationPainter(),
+                    child: ExcludeSemantics(
+                      child: SizedBox(
+                        width: 180,
+                        height: 180,
+                        child: CustomPaint(
+                          painter: _OfflinePhoneIllustrationPainter(
+                            palette: palette,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -69,7 +72,7 @@ class _OfflineGateScreenState extends State<OfflineGateScreen> {
                       style: AppTypography.heading(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.primaryText,
+                        color: palette.primaryText,
                       ),
                     ),
                   ),
@@ -79,7 +82,7 @@ class _OfflineGateScreenState extends State<OfflineGateScreen> {
                     textAlign: TextAlign.center,
                     style: AppTypography.body(
                       fontSize: 15,
-                      color: AppColors.secondaryText,
+                      color: palette.secondaryText,
                     ),
                   ),
                   const SizedBox(height: 28),
@@ -99,10 +102,10 @@ class _OfflineGateScreenState extends State<OfflineGateScreen> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.subtleSurface,
+                          color: palette.subtleSurface,
                           borderRadius: AppDimensions.borderRadius,
                           border: Border.all(
-                            color: AppColors.hairlineBorder,
+                            color: palette.hairlineBorder,
                             width: AppDimensions.borderWidth,
                           ),
                         ),
@@ -112,7 +115,7 @@ class _OfflineGateScreenState extends State<OfflineGateScreen> {
                           style: AppTypography.mono(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.secondaryText,
+                            color: palette.secondaryText,
                           ),
                         ),
                       ),
@@ -125,7 +128,7 @@ class _OfflineGateScreenState extends State<OfflineGateScreen> {
                     style: AppTypography.mono(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.secondaryText,
+                      color: palette.secondaryText,
                     ),
                   ),
                 ],
@@ -141,16 +144,17 @@ class _OfflineGateScreenState extends State<OfflineGateScreen> {
 /// Crisp vector illustration of a smartphone displaying a crossed-out Wi-Fi
 /// signal over a soft warm organic backdrop in AssetKey's palette.
 class _OfflinePhoneIllustrationPainter extends CustomPainter {
-  const _OfflinePhoneIllustrationPainter();
+  const _OfflinePhoneIllustrationPainter({required this.palette});
+
+  final AppPalette palette;
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
 
-    // Soft organic blob backdrop
     final blobPaint = Paint()
-      ..color = AppColors.accentSoftFill
+      ..color = palette.accentSoftFill
       ..style = PaintingStyle.fill;
     final blobPath = Path()
       ..moveTo(w * 0.24, h * 0.24)
@@ -161,17 +165,16 @@ class _OfflinePhoneIllustrationPainter extends CustomPainter {
       ..close();
     canvas.drawPath(blobPath, blobPaint);
 
-    // Subtle decorative sparkles / dots
-    final dotOrange = Paint()..color = AppColors.calibrationOrange;
+    final dotOrange = Paint()..color = palette.accentOrange;
     final dotSlate = Paint()
-      ..color = AppColors.primarySlate.withValues(alpha: 0.45);
+      ..color = palette.primaryBrandText.withValues(alpha: 0.45);
     canvas.drawCircle(Offset(w * 0.20, h * 0.46), 2.5, dotOrange);
     canvas.drawCircle(Offset(w * 0.23, h * 0.40), 1.6, dotSlate);
     canvas.drawCircle(Offset(w * 0.79, h * 0.34), 2.6, dotOrange);
     canvas.drawCircle(Offset(w * 0.82, h * 0.42), 1.8, dotSlate);
 
     final plusPaint = Paint()
-      ..color = AppColors.calibrationOrange.withValues(alpha: 0.85)
+      ..color = palette.accentOrange.withValues(alpha: 0.85)
       ..strokeWidth = 2.0
       ..strokeCap = StrokeCap.round;
     final plusCenter = Offset(w * 0.75, h * 0.26);
@@ -186,7 +189,6 @@ class _OfflinePhoneIllustrationPainter extends CustomPainter {
       plusPaint,
     );
 
-    // Smartphone body
     final phoneRect = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: Offset(w * 0.5, h * 0.53),
@@ -195,15 +197,14 @@ class _OfflinePhoneIllustrationPainter extends CustomPainter {
       ),
       const Radius.circular(14),
     );
-    final phoneFill = Paint()..color = AppColors.cardSurface;
+    final phoneFill = Paint()..color = palette.cardSurface;
     final phoneBorder = Paint()
-      ..color = AppColors.primarySlate
+      ..color = palette.primaryBrandText
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.6;
     canvas.drawRRect(phoneRect, phoneFill);
     canvas.drawRRect(phoneRect, phoneBorder);
 
-    // Inner screen
     final screenRect = RRect.fromRectAndRadius(
       Rect.fromLTRB(
         phoneRect.left + 7,
@@ -213,28 +214,26 @@ class _OfflinePhoneIllustrationPainter extends CustomPainter {
       ),
       const Radius.circular(5),
     );
-    final screenFill = Paint()..color = AppColors.subtleSurface;
+    final screenFill = Paint()..color = palette.subtleSurface;
     final screenBorder = Paint()
-      ..color = AppColors.primarySlate.withValues(alpha: 0.35)
+      ..color = palette.primaryBrandText.withValues(alpha: 0.35)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
     canvas.drawRRect(screenRect, screenFill);
     canvas.drawRRect(screenRect, screenBorder);
 
-    // Home button ring
     canvas.drawCircle(
       Offset(phoneRect.center.dx, phoneRect.bottom - 9.5),
       4.2,
       Paint()
-        ..color = AppColors.primarySlate
+        ..color = palette.primaryBrandText
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.6,
     );
 
-    // Wi-Fi arcs centered inside the screen
     final wifiOrigin = Offset(screenRect.center.dx, screenRect.center.dy + 13);
     final arcPaint = Paint()
-      ..color = AppColors.calibrationOrange
+      ..color = palette.accentOrange
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3.2
       ..strokeCap = StrokeCap.round;
@@ -251,14 +250,13 @@ class _OfflinePhoneIllustrationPainter extends CustomPainter {
     }
     canvas.drawCircle(wifiOrigin, 3.0, dotOrange);
 
-    // Crossed "X" badge overlapping upper-right of the Wi-Fi icon
     final xCenter = Offset(screenRect.center.dx + 12, screenRect.center.dy - 9);
     final xHalo = Paint()
-      ..color = AppColors.cardSurface
+      ..color = palette.cardSurface
       ..strokeWidth = 7.5
       ..strokeCap = StrokeCap.round;
     final xStroke = Paint()
-      ..color = AppColors.brokenText
+      ..color = palette.brokenText
       ..strokeWidth = 4.0
       ..strokeCap = StrokeCap.round;
 
@@ -275,5 +273,6 @@ class _OfflinePhoneIllustrationPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _OfflinePhoneIllustrationPainter oldDelegate) =>
+      oldDelegate.palette != palette;
 }

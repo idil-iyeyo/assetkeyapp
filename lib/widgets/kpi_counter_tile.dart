@@ -20,11 +20,13 @@ class KpiCounterTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Semantics(
       button: onTap != null,
       label: '$label: $count assets',
       child: Material(
-        color: AppColors.subtleSurface,
+        color: palette.subtleSurface,
         borderRadius: AppDimensions.borderRadius,
         child: InkWell(
           onTap: onTap,
@@ -35,7 +37,7 @@ class KpiCounterTile extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: AppDimensions.borderRadius,
               border: Border.all(
-                color: AppColors.hairlineBorder,
+                color: palette.hairlineBorder,
                 width: AppDimensions.borderWidth,
               ),
             ),
@@ -69,7 +71,7 @@ class KpiCounterTile extends StatelessWidget {
                                 style: AppTypography.label(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: AppColors.secondaryText,
+                                  color: palette.secondaryText,
                                   letterSpacing: 0.3,
                                 ),
                               ),
@@ -80,10 +82,10 @@ class KpiCounterTile extends StatelessWidget {
                     ),
                     if (onTap != null) ...[
                       const SizedBox(width: 4),
-                      const Icon(
+                      Icon(
                         Icons.arrow_outward,
                         size: 13,
-                        color: AppColors.secondaryText,
+                        color: palette.secondaryText,
                       ),
                     ],
                   ],
@@ -92,7 +94,7 @@ class KpiCounterTile extends StatelessWidget {
                 Text(
                   count.toString().padLeft(2, '0'),
                   style: AppTypography.kpiNumeral(
-                    color: AppColors.primaryText,
+                    color: palette.primaryText,
                     fontSize: 28,
                   ),
                 ),

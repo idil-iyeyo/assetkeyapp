@@ -1,5 +1,5 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/providers/auth_provider.dart';
@@ -17,6 +17,7 @@ class OfflineSyncBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final isOnline = context.select<AuthProvider, bool>((p) => p.isOnline);
     final syncService = context.watch<OfflineSyncService>();
     final lastSyncedAt = context.select<EquipmentProvider, DateTime?>(
@@ -39,6 +40,7 @@ class OfflineSyncBanner extends StatelessWidget {
       String message,
       String? actionLabel,
     ) = _resolveState(
+      palette: palette,
       isOnline: isOnline,
       conflictCount: conflictCount,
       pendingCount: pendingCount,
@@ -53,7 +55,7 @@ class OfflineSyncBanner extends StatelessWidget {
         color: bg,
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
@@ -89,10 +91,13 @@ class OfflineSyncBanner extends StatelessWidget {
                   },
                   style: TextButton.styleFrom(
                     foregroundColor: fg,
-                    minimumSize: const Size(48, 36),
+                    minimumSize: const Size(
+                      AppDimensions.minIconTarget,
+                      AppDimensions.minIconTarget,
+                    ),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                      horizontal: 12,
+                      vertical: 8,
                     ),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide(color: fg.withValues(alpha: 0.35)),
@@ -115,6 +120,7 @@ class OfflineSyncBanner extends StatelessWidget {
   }
 
   (Color, Color, Color, IconData, String, String?) _resolveState({
+    required AppPalette palette,
     required bool isOnline,
     required int conflictCount,
     required int pendingCount,
@@ -124,9 +130,9 @@ class OfflineSyncBanner extends StatelessWidget {
     if (conflictCount > 0) {
       final word = conflictCount == 1 ? 'conflict needs' : 'conflicts need';
       return (
-        AppColors.brokenFill,
-        AppColors.brokenText,
-        AppColors.brokenText.withValues(alpha: 0.28),
+        palette.brokenFill,
+        palette.brokenText,
+        palette.brokenText.withValues(alpha: 0.28),
         Icons.warning_amber_rounded,
         'SYNC PAUSED · $conflictCount $word review',
         'Resolve',
@@ -137,9 +143,9 @@ class OfflineSyncBanner extends StatelessWidget {
       final count = pendingCount > 0 ? pendingCount : 1;
       final word = count == 1 ? 'change' : 'changes';
       return (
-        AppColors.workingFill,
-        AppColors.workingText,
-        AppColors.workingText.withValues(alpha: 0.28),
+        palette.workingFill,
+        palette.workingText,
+        palette.workingText.withValues(alpha: 0.28),
         Icons.cloud_upload_outlined,
         'BACK ONLINE · Syncing $count offline $word...',
         'Queue',
@@ -149,9 +155,9 @@ class OfflineSyncBanner extends StatelessWidget {
     if (pendingCount > 0) {
       final word = pendingCount == 1 ? 'change' : 'changes';
       return (
-        AppColors.accentSoftFill,
-        AppColors.calibrationOrangeText,
-        AppColors.calibrationOrange.withValues(alpha: 0.32),
+        palette.accentSoftFill,
+        palette.accentOrangeText,
+        palette.accentOrange.withValues(alpha: 0.32),
         Icons.cloud_off_outlined,
         'OFFLINE MODE · $pendingCount $word queued for auto-sync',
         'Queue',
@@ -162,9 +168,9 @@ class OfflineSyncBanner extends StatelessWidget {
         ? ' · Synced ${_timeFormat.format(lastSyncedAt)}'
         : '';
     return (
-      AppColors.subtleSurface,
-      AppColors.primarySlate,
-      AppColors.hairlineBorder,
+      palette.subtleSurface,
+      palette.primaryBrandText,
+      palette.hairlineBorder,
       Icons.cloud_off_outlined,
       'OFFLINE MODE · Cached data$syncSuffix',
       null,

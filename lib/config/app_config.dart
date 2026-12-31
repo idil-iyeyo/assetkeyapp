@@ -25,6 +25,8 @@ abstract final class AppConfig {
   // Offline cache & reachability bounds
   static const int initialCachedLogsLimit = 250;
   static const int maxCachedLogsPerOrg = 1000;
+  static const int perAssetLogsPageSize = 50;
+  static const Duration cachePersistDebounce = Duration(milliseconds: 600);
   static const Duration reachabilityProbeTimeout = Duration(seconds: 4);
 
   // Android APK distribution via GitHub Releases (Firebase Spark blocks .apk)

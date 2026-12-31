@@ -56,7 +56,8 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
     super.initState();
     final existing = widget.existingEquipment;
     _assetIdController = TextEditingController(
-      text: existing?.assetId ??
+      text:
+          existing?.assetId ??
           (widget.prefilledAssetId != null
               ? Equipment.normalizeAssetId(widget.prefilledAssetId!)
               : ''),
@@ -81,14 +82,21 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
     final form = _formKey.currentState;
     if (form == null || !form.validate()) return;
 
+    final palette = context.palette;
     final equipmentProvider = context.read<EquipmentProvider>();
     final auth = context.read<AuthProvider>();
     final actor = auth.currentActor;
     if (!auth.canManageEquipment || actor == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text('PERMISSION DENIED: Verified writer role required.'),
+        SnackBar(
+          backgroundColor: palette.destructiveFill,
+          content: Text(
+            'PERMISSION DENIED: Verified writer role required.',
+            style: AppTypography.body(
+              fontSize: 13,
+              color: palette.onDestructiveFill,
+            ),
+          ),
         ),
       );
       return;
@@ -99,10 +107,14 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
       if (widget.isEditMode) {
         if (!auth.isOnline) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              backgroundColor: AppColors.brokenText,
+            SnackBar(
+              backgroundColor: palette.destructiveFill,
               content: Text(
                 'OFFLINE: Editing existing asset details requires internet.',
+                style: AppTypography.body(
+                  fontSize: 13,
+                  color: palette.onDestructiveFill,
+                ),
               ),
             ),
           );
@@ -167,10 +179,17 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
       Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
+      final p = context.palette;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text('SAVE FAILED: $e'),
+          backgroundColor: p.destructiveFill,
+          content: Text(
+            'SAVE FAILED: $e',
+            style: AppTypography.body(
+              fontSize: 13,
+              color: p.onDestructiveFill,
+            ),
+          ),
         ),
       );
     }
@@ -179,10 +198,17 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
   Future<void> _openNfcWriteDialog() async {
     final normalizedId = Equipment.normalizeAssetId(_assetIdController.text);
     if (normalizedId.isEmpty) {
+      final p = context.palette;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text('Enter an Asset ID before writing to an NTAG213 tag.'),
+        SnackBar(
+          backgroundColor: p.destructiveFill,
+          content: Text(
+            'Enter an Asset ID before writing to an NTAG213 tag.',
+            style: AppTypography.body(
+              fontSize: 13,
+              color: p.onDestructiveFill,
+            ),
+          ),
         ),
       );
       return;
@@ -193,6 +219,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final isSaving = context.select<EquipmentProvider, bool>(
       (p) => p.isMutating,
     );
@@ -200,7 +227,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
     final saveBlockedOffline = widget.isEditMode && !isOnline;
 
     return Scaffold(
-      backgroundColor: AppColors.appBackground,
+      backgroundColor: palette.appBackground,
       appBar: AppBar(
         title: Text(widget.isEditMode ? 'Edit Equipment' : 'Add Equipment'),
       ),
@@ -212,238 +239,267 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.all(16),
               child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!isOnline) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: widget.isEditMode
-                          ? AppColors.brokenFill
-                          : AppColors.accentSoftFill,
-                      borderRadius: AppDimensions.borderRadius,
-                      border: Border.all(
-                        color: (widget.isEditMode
-                                ? AppColors.brokenText
-                                : AppColors.calibrationOrange)
-                            .withValues(alpha: 0.3),
-                        width: AppDimensions.borderWidth,
-                      ),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.cloud_off_outlined,
-                          size: 16,
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!isOnline) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
                           color: widget.isEditMode
-                              ? AppColors.brokenText
-                              : AppColors.calibrationOrangeText,
+                              ? palette.brokenFill
+                              : palette.accentSoftFill,
+                          borderRadius: AppDimensions.borderRadius,
+                          border: Border.all(
+                            color: (widget.isEditMode
+                                    ? palette.brokenText
+                                    : palette.accentOrange)
+                                .withValues(alpha: 0.32),
+                            width: AppDimensions.borderWidth,
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            widget.isEditMode
-                                ? 'OFFLINE MODE · Editing existing asset metadata requires an internet connection.'
-                                : 'OFFLINE MODE · Asset will be saved locally and auto-synced when online. NFC tag writing works offline.',
-                            style: AppTypography.mono(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.cloud_off_outlined,
+                              size: 16,
                               color: widget.isEditMode
-                                  ? AppColors.brokenText
-                                  : AppColors.calibrationOrangeText,
+                                  ? palette.brokenText
+                                  : palette.accentOrangeText,
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-                if (_duplicateError != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.brokenFill,
-                      borderRadius: AppDimensions.borderRadius,
-                      border: Border.all(
-                        color: AppColors.brokenText.withValues(alpha: 0.3),
-                        width: AppDimensions.borderWidth,
-                      ),
-                    ),
-                    child: Text(
-                      _duplicateError!,
-                      style: AppTypography.mono(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.brokenText,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.cardSurface,
-                    borderRadius: AppDimensions.borderRadius,
-                    border: Border.all(
-                      color: AppColors.hairlineBorder,
-                      width: AppDimensions.borderWidth,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'ASSET SPECIFICATION',
-                        style: AppTypography.sectionHeader(),
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _assetIdController,
-                        enabled: !widget.isEditMode,
-                        textInputAction: TextInputAction.next,
-                        inputFormatters: [UpperCaseTextFormatter()],
-                        style: AppTypography.mono(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Asset ID',
-                          hintText: 'e.g., PC-01',
-                          prefixIcon: const Icon(Icons.tag),
-                          helperText: widget.isEditMode
-                              ? 'Primary asset identifier is locked.'
-                              : 'Trimmed uppercase document key (encoded onto NFC tags).',
-                        ),
-                        validator: (value) {
-                          final normalized = Equipment.normalizeAssetId(
-                            value ?? '',
-                          );
-                          if (normalized.isEmpty) {
-                            return 'Asset ID is required.';
-                          }
-                          if (!AppConfig.assetIdPattern.hasMatch(normalized)) {
-                            return 'Use 1–${AppConfig.maxAssetIdLength} chars (A-Z, 0-9, ".", "_", "-").';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _nameController,
-                        textInputAction: TextInputAction.next,
-                        style: AppTypography.body(fontSize: 16),
-                        decoration: const InputDecoration(
-                          labelText: 'Equipment Name',
-                          hintText: 'e.g., Digital Storage Oscilloscope',
-                          prefixIcon: Icon(Icons.precision_manufacturing_outlined),
-                        ),
-                        validator: (value) {
-                          final trimmed = value?.trim() ?? '';
-                          if (trimmed.isEmpty) {
-                            return 'Equipment name is required.';
-                          }
-                          if (trimmed.length >
-                              AppConfig.maxEquipmentNameLength) {
-                            return 'Max ${AppConfig.maxEquipmentNameLength} characters.';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _roomController,
-                        textInputAction: TextInputAction.done,
-                        style: AppTypography.body(fontSize: 16),
-                        decoration: const InputDecoration(
-                          labelText: 'Room Location',
-                          hintText: 'e.g., Lab Room B-204',
-                          prefixIcon: Icon(Icons.location_on_outlined),
-                        ),
-                        validator: (value) {
-                          final trimmed = value?.trim() ?? '';
-                          if (trimmed.isEmpty) {
-                            return 'Room location is required.';
-                          }
-                          if (trimmed.length >
-                              AppConfig.maxRoomLocationLength) {
-                            return 'Max ${AppConfig.maxRoomLocationLength} characters.';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      DropdownButtonFormField<EquipmentStatus>(
-                        initialValue: _selectedStatus,
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: widget.isEditMode
-                              ? 'Operational Status'
-                              : 'Initial Status',
-                          prefixIcon: const Icon(Icons.flag_outlined),
-                        ),
-                        items: EquipmentStatus.values.map((status) {
-                          return DropdownMenuItem<EquipmentStatus>(
-                            value: status,
-                            child: Text(
-                              status.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.label(fontSize: 14),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                widget.isEditMode
+                                    ? 'OFFLINE MODE · Editing existing asset metadata requires an internet connection.'
+                                    : 'OFFLINE MODE · Asset will be saved locally and auto-synced when online. NFC tag writing works offline.',
+                                style: AppTypography.mono(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: widget.isEditMode
+                                      ? palette.brokenText
+                                      : palette.accentOrangeText,
+                                ),
+                              ),
                             ),
-                          );
-                        }).toList(),
-                        onChanged: (value) {
-                          if (value != null) {
-                            setState(() => _selectedStatus = value);
-                          }
-                        },
-                      ),
-                      if (widget.isEditMode) ...[
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _editNoteController,
-                          maxLength: AppConfig.maxNoteLength,
-                          minLines: 2,
-                          maxLines: 4,
-                          style: AppTypography.body(fontSize: 16),
-                          decoration: const InputDecoration(
-                            labelText: 'Edit / Audit Note (Optional)',
-                            hintText:
-                                'Summarize what changed (recorded in maintenance history)...',
-                            alignLabelWithHint: true,
-                          ),
+                          ],
                         ),
-                      ],
+                      ),
+                      const SizedBox(height: 14),
                     ],
-                  ),
+                    if (_duplicateError != null) ...[
+                      Semantics(
+                        container: true,
+                        liveRegion: true,
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: palette.brokenFill,
+                            borderRadius: AppDimensions.borderRadius,
+                            border: Border.all(
+                              color: palette.brokenText.withValues(alpha: 0.3),
+                              width: AppDimensions.borderWidth,
+                            ),
+                          ),
+                          child: Text(
+                            _duplicateError!,
+                            style: AppTypography.mono(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: palette.brokenText,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: palette.cardSurface,
+                        borderRadius: AppDimensions.borderRadius,
+                        border: Border.all(
+                          color: palette.hairlineBorder,
+                          width: AppDimensions.borderWidth,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              'ASSET SPECIFICATION',
+                              style: AppTypography.sectionHeader(
+                                color: palette.secondaryText,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _assetIdController,
+                            enabled: !widget.isEditMode,
+                            textInputAction: TextInputAction.next,
+                            inputFormatters: [UpperCaseTextFormatter()],
+                            style: AppTypography.mono(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: widget.isEditMode
+                                  ? palette.secondaryText
+                                  : palette.primaryText,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: 'Asset ID',
+                              hintText: 'e.g., PC-01',
+                              prefixIcon: const Icon(Icons.tag),
+                              helperText: widget.isEditMode
+                                  ? 'Primary asset identifier is locked.'
+                                  : 'Trimmed uppercase document key (encoded onto NFC tags).',
+                            ),
+                            validator: (value) {
+                              final normalized = Equipment.normalizeAssetId(
+                                value ?? '',
+                              );
+                              if (normalized.isEmpty) {
+                                return 'Asset ID is required.';
+                              }
+                              if (!AppConfig.assetIdPattern.hasMatch(
+                                normalized,
+                              )) {
+                                return 'Use 1–${AppConfig.maxAssetIdLength} chars (A-Z, 0-9, ".", "_", "-").';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _nameController,
+                            textInputAction: TextInputAction.next,
+                            style: AppTypography.body(
+                              fontSize: 16,
+                              color: palette.primaryText,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Equipment Name',
+                              hintText: 'e.g., Digital Storage Oscilloscope',
+                              prefixIcon: Icon(
+                                Icons.precision_manufacturing_outlined,
+                              ),
+                            ),
+                            validator: (value) {
+                              final trimmed = value?.trim() ?? '';
+                              if (trimmed.isEmpty) {
+                                return 'Equipment name is required.';
+                              }
+                              if (trimmed.length >
+                                  AppConfig.maxEquipmentNameLength) {
+                                return 'Max ${AppConfig.maxEquipmentNameLength} characters.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _roomController,
+                            textInputAction: TextInputAction.done,
+                            style: AppTypography.body(
+                              fontSize: 16,
+                              color: palette.primaryText,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Room Location',
+                              hintText: 'e.g., Lab Room B-204',
+                              prefixIcon: Icon(Icons.location_on_outlined),
+                            ),
+                            validator: (value) {
+                              final trimmed = value?.trim() ?? '';
+                              if (trimmed.isEmpty) {
+                                return 'Room location is required.';
+                              }
+                              if (trimmed.length >
+                                  AppConfig.maxRoomLocationLength) {
+                                return 'Max ${AppConfig.maxRoomLocationLength} characters.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          DropdownButtonFormField<EquipmentStatus>(
+                            initialValue: _selectedStatus,
+                            isExpanded: true,
+                            dropdownColor: palette.cardSurface,
+                            decoration: InputDecoration(
+                              labelText: widget.isEditMode
+                                  ? 'Operational Status'
+                                  : 'Initial Status',
+                              prefixIcon: const Icon(Icons.flag_outlined),
+                            ),
+                            items: EquipmentStatus.values.map((status) {
+                              return DropdownMenuItem<EquipmentStatus>(
+                                value: status,
+                                child: Text(
+                                  status.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.label(
+                                    fontSize: 14,
+                                    color: palette.primaryText,
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (value) {
+                              if (value != null) {
+                                setState(() => _selectedStatus = value);
+                              }
+                            },
+                          ),
+                          if (widget.isEditMode) ...[
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _editNoteController,
+                              maxLength: AppConfig.maxNoteLength,
+                              minLines: 2,
+                              maxLines: 4,
+                              style: AppTypography.body(
+                                fontSize: 16,
+                                color: palette.primaryText,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'Edit / Audit Note (Optional)',
+                                hintText:
+                                    'Summarize what changed (recorded in maintenance history)...',
+                                alignLabelWithHint: true,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: isSaving ? null : _openNfcWriteDialog,
+                      icon: Icon(
+                        Icons.nfc_sharp,
+                        color: palette.accentOrange,
+                      ),
+                      label: const Text('Write ID to NFC Tag'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  onPressed: isSaving ? null : _openNfcWriteDialog,
-                  icon: const Icon(
-                    Icons.nfc_sharp,
-                    color: AppColors.calibrationOrange,
-                  ),
-                  label: const Text('Write ID to NFC Tag'),
-                ),
-              ],
+              ),
             ),
           ),
         ),
-        ),
-        ),
       ),
       bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: AppColors.cardSurface,
+        decoration: BoxDecoration(
+          color: palette.cardSurface,
           border: Border(
             top: BorderSide(
-              color: AppColors.hairlineBorder,
+              color: palette.hairlineBorder,
               width: AppDimensions.borderWidth,
             ),
           ),
@@ -461,12 +517,12 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                       ? null
                       : _saveEquipment,
                   icon: isSaving
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: AppColors.cardSurface,
+                            color: palette.onPrimaryBrand,
                           ),
                         )
                       : const Icon(Icons.save_outlined),
@@ -572,15 +628,20 @@ class _NfcWriteDialogState extends State<_NfcWriteDialog>
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return AlertDialog(
       title: Row(
         children: [
-          const Icon(Icons.nfc_sharp, color: AppColors.calibrationOrange),
+          Icon(Icons.nfc_sharp, color: palette.accentOrange),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               'Encode NTAG213 Tag',
-              style: AppTypography.heading(fontSize: 18),
+              style: AppTypography.heading(
+                fontSize: 18,
+                color: palette.primaryText,
+              ),
             ),
           ),
         ],
@@ -593,15 +654,15 @@ class _NfcWriteDialogState extends State<_NfcWriteDialog>
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: _completed
-                  ? AppColors.workingFill
-                  : (_isError ? AppColors.brokenFill : AppColors.subtleSurface),
+                  ? palette.workingFill
+                  : (_isError ? palette.brokenFill : palette.subtleSurface),
               borderRadius: AppDimensions.borderRadius,
               border: Border.all(
                 color: _completed
-                    ? AppColors.workingText.withValues(alpha: 0.3)
+                    ? palette.workingText.withValues(alpha: 0.3)
                     : (_isError
-                          ? AppColors.brokenText.withValues(alpha: 0.3)
-                          : AppColors.hairlineBorder),
+                          ? palette.brokenText.withValues(alpha: 0.3)
+                          : palette.hairlineBorder),
                 width: AppDimensions.borderWidth,
               ),
             ),
@@ -611,8 +672,8 @@ class _NfcWriteDialogState extends State<_NfcWriteDialog>
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: _completed
-                    ? AppColors.workingText
-                    : (_isError ? AppColors.brokenText : AppColors.primaryText),
+                    ? palette.workingText
+                    : (_isError ? palette.brokenText : palette.primaryText),
               ),
             ),
           ),

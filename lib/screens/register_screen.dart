@@ -22,10 +22,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
 
-  static final RegExp _emailRegex = RegExp(
-    r'^[\w\.-]+@[\w\.-]+\.\w{2,}$',
-  );
-
   @override
   void dispose() {
     _fullNameController.dispose();
@@ -48,16 +44,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
 
     if (!mounted || !ok) return;
-    // AuthGateRouter pops back to root and displays AccountGateScreen (Stage 1: Email Verification).
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final auth = context.watch<AuthProvider>();
 
     return Scaffold(
-      backgroundColor: AppColors.appBackground,
+      backgroundColor: palette.appBackground,
       appBar: AppBar(
         title: const Text('Technician Registration'),
       ),
@@ -74,22 +70,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.accentSoftFill,
+                      color: palette.accentSoftFill,
                       borderRadius: AppDimensions.borderRadius,
                       border: Border.all(
-                        color: AppColors.calibrationOrange.withValues(
-                          alpha: 0.3,
-                        ),
+                        color: palette.accentOrange.withValues(alpha: 0.3),
                         width: AppDimensions.borderWidth,
                       ),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.verified_user_outlined,
                           size: 18,
-                          color: AppColors.calibrationOrangeFill,
+                          color: palette.accentOrangeText,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -97,7 +91,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             'Verified workers only: after signup you must verify your email link and wait for Admin approval before accessing facility records.',
                             style: AppTypography.body(
                               fontSize: 12,
-                              color: AppColors.primaryText,
+                              color: palette.primaryText,
                             ),
                           ),
                         ),
@@ -106,22 +100,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                   const SizedBox(height: 16),
                   if (auth.errorMessage != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.brokenFill,
-                        borderRadius: AppDimensions.borderRadius,
-                        border: Border.all(
-                          color: AppColors.brokenText.withValues(alpha: 0.3),
-                          width: AppDimensions.borderWidth,
+                    Semantics(
+                      container: true,
+                      liveRegion: true,
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: palette.brokenFill,
+                          borderRadius: AppDimensions.borderRadius,
+                          border: Border.all(
+                            color: palette.brokenText.withValues(alpha: 0.3),
+                            width: AppDimensions.borderWidth,
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        auth.errorMessage!,
-                        style: AppTypography.mono(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.brokenText,
+                        child: Text(
+                          auth.errorMessage!,
+                          style: AppTypography.mono(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: palette.brokenText,
+                          ),
                         ),
                       ),
                     ),
@@ -130,10 +128,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: AppColors.cardSurface,
+                      color: palette.cardSurface,
                       borderRadius: AppDimensions.borderRadius,
                       border: Border.all(
-                        color: AppColors.hairlineBorder,
+                        color: palette.hairlineBorder,
                         width: AppDimensions.borderWidth,
                       ),
                     ),
@@ -145,7 +143,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           children: [
                             Text(
                               'PROVISION TECHNICIAN PROFILE',
-                              style: AppTypography.sectionHeader(),
+                              style: AppTypography.sectionHeader(
+                                color: palette.secondaryText,
+                              ),
                             ),
                             const SizedBox(height: 14),
                             TextFormField(
@@ -155,7 +155,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               autofillHints: const [AutofillHints.name],
                               onChanged: (_) =>
                                   context.read<AuthProvider>().clearError(),
-                              style: AppTypography.body(fontSize: 16),
+                              style: AppTypography.body(
+                                fontSize: 16,
+                                color: palette.primaryText,
+                              ),
                               decoration: const InputDecoration(
                                 labelText: 'Full Name',
                                 hintText: 'e.g., Facility Duty Engineer',
@@ -182,6 +185,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               style: AppTypography.mono(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
+                                color: palette.primaryText,
                               ),
                               decoration: const InputDecoration(
                                 labelText: 'Staff / Technician ID',
@@ -211,7 +215,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               autofillHints: const [AutofillHints.email],
                               onChanged: (_) =>
                                   context.read<AuthProvider>().clearError(),
-                              style: AppTypography.body(fontSize: 16),
+                              style: AppTypography.body(
+                                fontSize: 16,
+                                color: palette.primaryText,
+                              ),
                               decoration: const InputDecoration(
                                 labelText: 'Email Address',
                                 hintText: 'technician@facility.edu',
@@ -222,7 +229,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 if (trimmed.isEmpty) {
                                   return 'Email address is required.';
                                 }
-                                if (!_emailRegex.hasMatch(trimmed)) {
+                                if (!AppConfig.emailPattern.hasMatch(trimmed)) {
                                   return 'Enter a valid email address.';
                                 }
                                 return null;
@@ -237,7 +244,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               onChanged: (_) =>
                                   context.read<AuthProvider>().clearError(),
                               onFieldSubmitted: (_) => _submitRegister(),
-                              style: AppTypography.body(fontSize: 16),
+                              style: AppTypography.body(
+                                fontSize: 16,
+                                color: palette.primaryText,
+                              ),
                               decoration: InputDecoration(
                                 labelText: 'Password',
                                 hintText: 'Minimum 6 characters',
@@ -270,12 +280,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               onPressed:
                                   auth.isLoading ? null : _submitRegister,
                               child: auth.isLoading
-                                  ? const SizedBox(
+                                  ? SizedBox(
                                       width: 20,
                                       height: 20,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2.2,
-                                        color: AppColors.cardSurface,
+                                        color: palette.onPrimaryBrand,
                                       ),
                                     )
                                   : const Text('Create Account'),

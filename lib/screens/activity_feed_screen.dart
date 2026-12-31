@@ -1,5 +1,5 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/models/equipment.dart';
@@ -39,6 +39,7 @@ class _ActivityFeedScreenState extends State<ActivityFeedScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final provider = context.watch<EquipmentProvider>();
     final logs = provider.filteredActivityLogs;
     final technicians = provider.distinctActivityTechnicians;
@@ -48,7 +49,7 @@ class _ActivityFeedScreenState extends State<ActivityFeedScreen> {
         provider.activityTechnicianUidFilter != null;
 
     return Scaffold(
-      backgroundColor: AppColors.appBackground,
+      backgroundColor: palette.appBackground,
       appBar: AppBar(
         title: const Text('Facility Activity Feed'),
       ),
@@ -56,11 +57,11 @@ class _ActivityFeedScreenState extends State<ActivityFeedScreen> {
         children: [
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            decoration: const BoxDecoration(
-              color: AppColors.cardSurface,
+            decoration: BoxDecoration(
+              color: palette.cardSurface,
               border: Border(
                 bottom: BorderSide(
-                  color: AppColors.hairlineBorder,
+                  color: palette.hairlineBorder,
                   width: AppDimensions.borderWidth,
                 ),
               ),
@@ -74,11 +75,13 @@ class _ActivityFeedScreenState extends State<ActivityFeedScreen> {
                     TextField(
                       controller: _searchController,
                       onChanged: provider.setActivitySearchQuery,
-                      style: AppTypography.body(fontSize: 16),
+                      style: AppTypography.body(
+                        fontSize: 16,
+                        color: palette.primaryText,
+                      ),
                       decoration: InputDecoration(
                         labelText: 'Search activity logs',
-                        hintText:
-                            'Asset ID, equipment, technician, or note',
+                        hintText: 'Asset ID, equipment, technician, or note',
                         prefixIcon: const Icon(Icons.search),
                         suffixIcon: _searchController.text.isNotEmpty
                             ? IconButton(
@@ -168,11 +171,11 @@ class _ActivityFeedScreenState extends State<ActivityFeedScreen> {
           if (hasActiveFilters)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              decoration: const BoxDecoration(
-                color: AppColors.subtleSurface,
+              decoration: BoxDecoration(
+                color: palette.subtleSurface,
                 border: Border(
                   bottom: BorderSide(
-                    color: AppColors.hairlineBorder,
+                    color: palette.hairlineBorder,
                     width: AppDimensions.borderWidth,
                   ),
                 ),
@@ -188,7 +191,7 @@ class _ActivityFeedScreenState extends State<ActivityFeedScreen> {
                         style: AppTypography.mono(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.secondaryText,
+                          color: palette.secondaryText,
                         ),
                       ),
                     ),
@@ -205,64 +208,85 @@ class _ActivityFeedScreenState extends State<ActivityFeedScreen> {
             ),
           Expanded(
             child: provider.isActivityLoading
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.primarySlate,
-                    ),
-                  )
-                : logs.isEmpty
                 ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Container(
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          color: AppColors.cardSurface,
-                          borderRadius: AppDimensions.borderRadius,
-                          border: Border.all(
-                            color: AppColors.hairlineBorder,
-                            width: AppDimensions.borderWidth,
-                          ),
-                        ),
-                        child: Text(
-                          'NO MAINTENANCE ACTIVITY MATCHES FILTERS',
-                          textAlign: TextAlign.center,
-                          style: AppTypography.mono(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.secondaryText,
-                          ),
-                        ),
-                      ),
+                    child: CircularProgressIndicator(
+                      color: palette.primaryBrandText,
                     ),
                   )
-                : Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 900),
-                      child: ListView.separated(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: logs.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, index) {
-                          final log = logs[index];
-                          return ActivityLogCard(
-                            log: log,
-                            timestampText: _timestampFormat.format(
-                              log.createdAt,
-                            ),
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => EquipmentDetailsScreen(
-                                    assetId: log.assetId,
+                : RefreshIndicator(
+                    onRefresh: provider.refreshAndSync,
+                    color: palette.primaryBrandText,
+                    backgroundColor: palette.cardSurface,
+                    child: logs.isEmpty
+                        ? LayoutBuilder(
+                            builder: (context, constraints) {
+                              return SingleChildScrollView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minHeight: constraints.maxHeight,
+                                  ),
+                                  child: Center(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(24),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(18),
+                                        decoration: BoxDecoration(
+                                          color: palette.cardSurface,
+                                          borderRadius:
+                                              AppDimensions.borderRadius,
+                                          border: Border.all(
+                                            color: palette.hairlineBorder,
+                                            width: AppDimensions.borderWidth,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'NO MAINTENANCE ACTIVITY MATCHES FILTERS',
+                                          textAlign: TextAlign.center,
+                                          style: AppTypography.mono(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: palette.secondaryText,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               );
                             },
-                          );
-                        },
-                      ),
-                    ),
+                          )
+                        : Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 900),
+                              child: ListView.separated(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.all(16),
+                                itemCount: logs.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 10),
+                                itemBuilder: (context, index) {
+                                  final log = logs[index];
+                                  return ActivityLogCard(
+                                    log: log,
+                                    timestampText: _timestampFormat.format(
+                                      log.createdAt,
+                                    ),
+                                    onTap: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              EquipmentDetailsScreen(
+                                                assetId: log.assetId,
+                                              ),
+                                        ),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
                   ),
           ),
         ],
@@ -272,6 +296,7 @@ class _ActivityFeedScreenState extends State<ActivityFeedScreen> {
 }
 
 /// Reusable audit log card used on both [ActivityFeedScreen] and [DashboardScreen].
+/// Uses a zero-intrinsic left border accent instead of [IntrinsicHeight].
 class ActivityLogCard extends StatelessWidget {
   const ActivityLogCard({
     super.key,
@@ -286,219 +311,213 @@ class ActivityLogCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final newStyle = EquipmentStatusStyle.of(log.newStatus);
+    final palette = context.palette;
+    final newStyle = EquipmentStatusStyle.of(log.newStatus, palette: palette);
 
     return Semantics(
       button: true,
       hint: 'View equipment details',
       child: MergeSemantics(
         child: Material(
-          color: AppColors.cardSurface,
+          color: palette.cardSurface,
           borderRadius: AppDimensions.borderRadius,
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             borderRadius: AppDimensions.borderRadius,
-            child: Container(
-          decoration: BoxDecoration(
-            borderRadius: AppDimensions.borderRadius,
-            border: Border.all(
-              color: AppColors.hairlineBorder,
-              width: AppDimensions.borderWidth,
-            ),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppDimensions.radiusValue - 1),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    width: 3,
-                    color: newStyle.textColor.withValues(alpha: 0.7),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: AppDimensions.borderRadius,
+                border: Border.all(
+                  color: palette.hairlineBorder,
+                  width: AppDimensions.borderWidth,
+                ),
+              ),
+              child: Container(
+                margin: const EdgeInsets.all(AppDimensions.borderWidth),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(
+                    AppDimensions.radiusValue - 1,
                   ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.subtleSurface,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  log.assetId,
-                                  style: AppTypography.mono(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primarySlate,
-                                  ),
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.accentSoftFill,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  log.actionType.badgeLabel,
-                                  style: AppTypography.mono(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.calibrationOrangeText,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                log.offlineRecordedAt != null &&
-                                        !log.isPendingSync
-                                    ? 'Recorded ${DateFormat('yyyy-MM-dd HH:mm').format(log.offlineRecordedAt!)} · Synced ${DateFormat('HH:mm').format(log.createdAt)}'
-                                    : timestampText,
-                                style: AppTypography.mono(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.secondaryText,
-                                ),
-                              ),
-                              if (log.hasSyncConflict)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.brokenFill,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    'CONFLICT',
-                                    style: AppTypography.mono(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.brokenText,
-                                    ),
-                                  ),
-                                )
-                              else if (log.isPendingSync)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.accentSoftFill,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    'PENDING SYNC',
-                                    style: AppTypography.mono(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.calibrationOrangeText,
-                                    ),
-                                  ),
-                                )
-                              else if (log.offlineRecordedAt != null)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.subtleSurface,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: AppColors.hairlineBorder,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    'OFFLINE',
-                                    style: AppTypography.mono(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.primarySlate,
-                                    ),
-                                  ),
-                                ),
-                            ],
+                  border: Border(
+                    left: BorderSide(
+                      color: newStyle.textColor.withValues(alpha: 0.75),
+                      width: 3,
+                    ),
+                  ),
+                ),
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            log.equipmentName,
-                            style: AppTypography.label(
-                              fontSize: 15,
+                          decoration: BoxDecoration(
+                            color: palette.subtleSurface,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            log.assetId,
+                            style: AppTypography.mono(
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
+                              color: palette.primaryBrandText,
                             ),
                           ),
-                          const SizedBox(height: 6),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.accentSoftFill,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            log.actionType.badgeLabel,
+                            style: AppTypography.mono(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: palette.accentOrangeText,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          log.offlineRecordedAt != null && !log.isPendingSync
+                              ? 'Recorded ${DateFormat('yyyy-MM-dd HH:mm').format(log.offlineRecordedAt!)} · Synced ${DateFormat('HH:mm').format(log.createdAt)}'
+                              : timestampText,
+                          style: AppTypography.mono(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: palette.secondaryText,
+                          ),
+                        ),
+                        if (log.hasSyncConflict)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
+                              horizontal: 6,
+                              vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: newStyle.fillColor,
+                              color: palette.brokenFill,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'CONFLICT',
+                              style: AppTypography.mono(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: palette.brokenText,
+                              ),
+                            ),
+                          )
+                        else if (log.isPendingSync)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.accentSoftFill,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'PENDING SYNC',
+                              style: AppTypography.mono(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: palette.accentOrangeText,
+                              ),
+                            ),
+                          )
+                        else if (log.offlineRecordedAt != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.subtleSurface,
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(
-                                color: newStyle.textColor.withValues(
-                                  alpha: 0.22,
-                                ),
+                                color: palette.hairlineBorder,
                               ),
                             ),
                             child: Text(
-                              log.transitionLabel,
+                              'OFFLINE',
                               style: AppTypography.mono(
-                                fontSize: 11,
+                                fontSize: 10,
                                 fontWeight: FontWeight.w700,
-                                color: newStyle.textColor,
+                                color: palette.primaryBrandText,
                               ),
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            log.note.isEmpty
-                                ? 'No remarks recorded.'
-                                : log.note,
-                            style: AppTypography.body(
-                              fontSize: 13,
-                              color: log.note.isEmpty
-                                  ? AppColors.secondaryText
-                                  : AppColors.primaryText,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          const Divider(),
-                          const SizedBox(height: 8),
-                          ActorAttributionBadge(
-                            actor: log.performedBy,
-                            compact: true,
-                          ),
-                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      log.equipmentName,
+                      style: AppTypography.label(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: palette.primaryText,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: newStyle.fillColor,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: newStyle.textColor.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Text(
+                        log.transitionLabel,
+                        style: AppTypography.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: newStyle.textColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      log.note.isEmpty ? 'No remarks recorded.' : log.note,
+                      style: AppTypography.body(
+                        fontSize: 13,
+                        color: log.note.isEmpty
+                            ? palette.secondaryText
+                            : palette.primaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Divider(),
+                    const SizedBox(height: 8),
+                    ActorAttributionBadge(
+                      actor: log.performedBy,
+                      compact: true,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-      ),
-    ),
     );
   }
 }
@@ -516,11 +535,13 @@ class _FilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? AppColors.primarySlate : AppColors.subtleSurface,
+        color: selected ? palette.primaryBrandFill : palette.subtleSurface,
         borderRadius: AppDimensions.borderRadius,
         child: InkWell(
           onTap: onTap,
@@ -535,8 +556,8 @@ class _FilterPill extends StatelessWidget {
               borderRadius: AppDimensions.borderRadius,
               border: Border.all(
                 color: selected
-                    ? AppColors.primarySlate
-                    : AppColors.hairlineBorder,
+                    ? palette.primaryBrandFill
+                    : palette.hairlineBorder,
                 width: AppDimensions.borderWidth,
               ),
             ),
@@ -546,7 +567,7 @@ class _FilterPill extends StatelessWidget {
               style: AppTypography.label(
                 fontSize: 12,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                color: selected ? AppColors.cardSurface : AppColors.primaryText,
+                color: selected ? palette.onPrimaryBrand : palette.primaryText,
               ),
             ),
           ),

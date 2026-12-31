@@ -1,5 +1,5 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/config/app_config.dart';
@@ -14,6 +14,7 @@ import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
 import 'package:assetkeyapp/widgets/status_badge.dart';
 
 /// Screen 07: Equipment Details & Chronological Immutable Maintenance Logbook.
+/// Uses lazy [CustomScrollView] + [SliverList] pagination and zero-intrinsic tiles.
 class EquipmentDetailsScreen extends StatefulWidget {
   const EquipmentDetailsScreen({
     super.key,
@@ -30,6 +31,7 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
   static final DateFormat _timestampFormat = DateFormat('yyyy-MM-dd HH:mm');
 
   String? _streamKey;
+  int _logLimit = AppConfig.perAssetLogsPageSize;
   Stream<Equipment?>? _equipmentStream;
   Stream<List<MaintenanceLog>>? _logsStream;
 
@@ -41,9 +43,25 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
     final nextKey = '${provider.activeOrgId}/$normalizedId';
     if (_streamKey != nextKey) {
       _streamKey = nextKey;
+      _logLimit = AppConfig.perAssetLogsPageSize;
       _equipmentStream = provider.watchEquipment(normalizedId);
-      _logsStream = provider.watchMaintenanceLogs(normalizedId);
+      _logsStream = provider.watchMaintenanceLogs(
+        normalizedId,
+        limit: _logLimit,
+      );
     }
+  }
+
+  void _loadOlderLogs() {
+    final provider = context.read<EquipmentProvider>();
+    final normalizedId = Equipment.normalizeAssetId(widget.assetId);
+    setState(() {
+      _logLimit += AppConfig.perAssetLogsPageSize;
+      _logsStream = provider.watchMaintenanceLogs(
+        normalizedId,
+        limit: _logLimit,
+      );
+    });
   }
 
   Future<void> _confirmArchive(
@@ -58,16 +76,20 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
+        final palette = dialogContext.palette;
         return AlertDialog(
           title: Text(
             nextArchived ? 'Archive Equipment?' : 'Restore Equipment?',
-            style: AppTypography.heading(fontSize: 18),
+            style: AppTypography.heading(
+              fontSize: 18,
+              color: palette.primaryText,
+            ),
           ),
           content: Text(
             nextArchived
                 ? '${equipment.assetId} will be hidden from the active directory while preserving all audit logs.'
                 : '${equipment.assetId} will return to the active equipment directory.',
-            style: AppTypography.body(color: AppColors.secondaryText),
+            style: AppTypography.body(color: palette.secondaryText),
           ),
           actions: [
             TextButton(
@@ -77,8 +99,8 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
             TextButton(
               style: TextButton.styleFrom(
                 foregroundColor: nextArchived
-                    ? AppColors.brokenText
-                    : AppColors.primarySlate,
+                    ? palette.brokenText
+                    : palette.primaryBrandText,
               ),
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: Text(nextArchived ? 'Archive' : 'Restore'),
@@ -136,10 +158,17 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
       Navigator.of(context).pop();
     } catch (e) {
       if (!context.mounted) return;
+      final palette = context.palette;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text('DELETE FAILED: $e'),
+          backgroundColor: palette.destructiveFill,
+          content: Text(
+            'DELETE FAILED: $e',
+            style: AppTypography.body(
+              fontSize: 13,
+              color: palette.onDestructiveFill,
+            ),
+          ),
         ),
       );
     }
@@ -171,10 +200,17 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
       );
     } catch (e) {
       if (!context.mounted) return;
+      final palette = context.palette;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text('DENY FAILED: $e'),
+          backgroundColor: palette.destructiveFill,
+          content: Text(
+            'DENY FAILED: $e',
+            style: AppTypography.body(
+              fontSize: 13,
+              color: palette.onDestructiveFill,
+            ),
+          ),
         ),
       );
     }
@@ -206,10 +242,17 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
       );
     } catch (e) {
       if (!context.mounted) return;
+      final palette = context.palette;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text('REQUEST FAILED: $e'),
+          backgroundColor: palette.destructiveFill,
+          content: Text(
+            'REQUEST FAILED: $e',
+            style: AppTypography.body(
+              fontSize: 13,
+              color: palette.onDestructiveFill,
+            ),
+          ),
         ),
       );
     }
@@ -217,6 +260,7 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final auth = context.watch<AuthProvider>();
     final provider = context.watch<EquipmentProvider>();
     final isOnline = auth.isOnline;
@@ -235,9 +279,12 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
             equipment == null &&
             isOnline) {
           return Scaffold(
+            backgroundColor: palette.appBackground,
             appBar: AppBar(title: Text(assetId)),
-            body: const Center(
-              child: CircularProgressIndicator(color: AppColors.primarySlate),
+            body: Center(
+              child: CircularProgressIndicator(
+                color: palette.primaryBrandText,
+              ),
             ),
           );
         }
@@ -247,6 +294,7 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
               (equipment?.isDeleted ?? false) ||
               provider.isAssetSoftDeleted(assetId);
           return Scaffold(
+            backgroundColor: palette.appBackground,
             appBar: AppBar(title: Text(assetId)),
             body: Center(
               child: ConstrainedBox(
@@ -265,7 +313,7 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
                         style: AppTypography.mono(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.brokenText,
+                          color: palette.brokenText,
                         ),
                       ),
                       if (isRemoved) ...[
@@ -275,7 +323,7 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
                           textAlign: TextAlign.center,
                           style: AppTypography.body(
                             fontSize: 13,
-                            color: AppColors.secondaryText,
+                            color: palette.secondaryText,
                           ),
                         ),
                       ] else if (auth.canManageEquipment) ...[
@@ -303,14 +351,14 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
         }
 
         return Scaffold(
-          backgroundColor: AppColors.appBackground,
+          backgroundColor: palette.appBackground,
           appBar: AppBar(
             title: Text(
               equipment.assetId,
               style: AppTypography.mono(
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
-                color: AppColors.primaryText,
+                color: palette.primaryText,
               ),
             ),
             actions: [
@@ -363,337 +411,390 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
                           provider.isMutating ||
                           equipment.hasPendingDeletionRequest
                       ? null
-                      : () =>
-                            _confirmTechnicianRequestDeletion(
-                              context,
-                              equipment,
-                            ),
+                      : () => _confirmTechnicianRequestDeletion(
+                          context,
+                          equipment,
+                        ),
                   tooltip: 'Request Asset Deletion',
                   icon: const Icon(Icons.delete_outline),
                 ),
             ],
           ),
-          body: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  _EquipmentHeaderCard(
-                    equipment: equipment,
-                    timestampText: _timestampFormat.format(
-                      equipment.lastInspectedAt,
-                    ),
-                  ),
-                  if (equipment.hasPendingDeletionRequest) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.brokenFill,
-                        borderRadius: AppDimensions.borderRadius,
-                        border: Border.all(
-                          color: AppColors.brokenText.withValues(alpha: 0.4),
-                          width: AppDimensions.borderWidth,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'DELETION REQUESTED',
-                            style: AppTypography.mono(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.brokenText,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Requested by ${equipment.deletionRequestedByName ?? 'Technician'}'
-                            ' (${equipment.deletionRequestedByStaffId ?? 'UNASSIGNED'})'
-                            '${equipment.deletionRequestedAt != null ? ' · ${_timestampFormat.format(equipment.deletionRequestedAt!)}' : ''}',
-                            style: AppTypography.mono(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.brokenText,
-                            ),
-                          ),
-                          if (equipment.deletionRequestReason != null &&
-                              equipment.deletionRequestReason!
-                                  .trim()
-                                  .isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              equipment.deletionRequestReason!,
-                              style: AppTypography.body(
-                                fontSize: 13,
-                                color: AppColors.primaryText,
-                              ),
-                            ),
-                          ],
-                          if (auth.canDeleteEquipmentDirectly) ...[
-                            const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                ElevatedButton.icon(
-                                  onPressed: !isOnline || provider.isMutating
-                                      ? null
-                                      : () => _confirmAdminDelete(
-                                          context,
-                                          equipment,
-                                        ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.brokenText,
-                                    minimumSize: const Size(
-                                      150,
-                                      AppDimensions.minIconTarget,
-                                    ),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 18,
-                                  ),
-                                  label: const Text('Approve & Delete'),
+          body: StreamBuilder<List<MaintenanceLog>>(
+            stream: _logsStream,
+            builder: (context, logSnapshot) {
+              final logs = provider.mergeLogsForAsset(
+                equipment.assetId,
+                logSnapshot.data,
+              );
+              final entryWord = logs.length == 1 ? 'ENTRY' : 'ENTRIES';
+              final logsWaiting =
+                  logSnapshot.connectionState == ConnectionState.waiting &&
+                  !logSnapshot.hasData &&
+                  logs.isEmpty &&
+                  isOnline;
+              final canLoadOlder = logs.length >= _logLimit;
+
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                        sliver: SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _EquipmentHeaderCard(
+                                equipment: equipment,
+                                timestampText: _timestampFormat.format(
+                                  equipment.lastInspectedAt,
                                 ),
-                                OutlinedButton.icon(
-                                  onPressed: !isOnline || provider.isMutating
-                                      ? null
-                                      : () => _confirmDenyDeletion(
-                                          context,
-                                          equipment,
-                                        ),
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(
-                                      130,
-                                      AppDimensions.minIconTarget,
+                              ),
+                              if (equipment.hasPendingDeletionRequest) ...[
+                                const SizedBox(height: 14),
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: palette.brokenFill,
+                                    borderRadius: AppDimensions.borderRadius,
+                                    border: Border.all(
+                                      color: palette.brokenText.withValues(
+                                        alpha: 0.4,
+                                      ),
+                                      width: AppDimensions.borderWidth,
                                     ),
                                   ),
-                                  icon: const Icon(Icons.close, size: 18),
-                                  label: const Text('Deny Request'),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        'DELETION REQUESTED',
+                                        style: AppTypography.mono(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: palette.brokenText,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Requested by ${equipment.deletionRequestedByName ?? 'Technician'}'
+                                        ' (${equipment.deletionRequestedByStaffId ?? 'UNASSIGNED'})'
+                                        '${equipment.deletionRequestedAt != null ? ' · ${_timestampFormat.format(equipment.deletionRequestedAt!)}' : ''}',
+                                        style: AppTypography.mono(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: palette.brokenText,
+                                        ),
+                                      ),
+                                      if (equipment.deletionRequestReason !=
+                                              null &&
+                                          equipment.deletionRequestReason!
+                                              .trim()
+                                              .isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          equipment.deletionRequestReason!,
+                                          style: AppTypography.body(
+                                            fontSize: 13,
+                                            color: palette.primaryText,
+                                          ),
+                                        ),
+                                      ],
+                                      if (auth.canDeleteEquipmentDirectly) ...[
+                                        const SizedBox(height: 12),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          children: [
+                                            ElevatedButton.icon(
+                                              onPressed:
+                                                  !isOnline ||
+                                                      provider.isMutating
+                                                  ? null
+                                                  : () => _confirmAdminDelete(
+                                                      context,
+                                                      equipment,
+                                                    ),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    palette.destructiveFill,
+                                                foregroundColor:
+                                                    palette.onDestructiveFill,
+                                                minimumSize: const Size(
+                                                  150,
+                                                  AppDimensions.minIconTarget,
+                                                ),
+                                              ),
+                                              icon: const Icon(
+                                                Icons.delete_outline,
+                                                size: 18,
+                                              ),
+                                              label: const Text(
+                                                'Approve & Delete',
+                                              ),
+                                            ),
+                                            OutlinedButton.icon(
+                                              onPressed:
+                                                  !isOnline ||
+                                                      provider.isMutating
+                                                  ? null
+                                                  : () => _confirmDenyDeletion(
+                                                      context,
+                                                      equipment,
+                                                    ),
+                                              style: OutlinedButton.styleFrom(
+                                                minimumSize: const Size(
+                                                  130,
+                                                  AppDimensions.minIconTarget,
+                                                ),
+                                              ),
+                                              icon: const Icon(
+                                                Icons.close,
+                                                size: 18,
+                                              ),
+                                              label: const Text('Deny Request'),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
                                 ),
                               ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (equipment.isArchived) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.subtleSurface,
-                        borderRadius: AppDimensions.borderRadius,
-                        border: Border.all(
-                          color: AppColors.hairlineBorder,
-                          width: AppDimensions.borderWidth,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.archive_outlined,
-                            size: 18,
-                            color: AppColors.secondaryText,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'ARCHIVED ASSET — Hidden from active KPIs and directory. Audit history is preserved.',
-                              style: AppTypography.mono(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.secondaryText,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (equipment.isArchived && auth.canArchiveEquipment) ...[
-                    const SizedBox(height: 12),
-                    ElevatedButton.icon(
-                      onPressed: isOnline
-                          ? () => _confirmArchive(context, equipment)
-                          : null,
-                      icon: const Icon(Icons.unarchive_outlined),
-                      label: const Text('Restore Equipment'),
-                    ),
-                  ],
-                  if (!equipment.isArchived && auth.canLogMaintenance) ...[
-                    const SizedBox(height: 14),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                UpdateStatusScreen(equipment: equipment),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.assignment_turned_in_outlined),
-                      label: const Text('Update Status / Log Issue'),
-                    ),
-                  ],
-                  if (auth.canManageEquipment) ...[
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: !isOnline || equipment.isPendingSync
-                          ? null
-                          : () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => AddEditEquipmentScreen(
-                                    existingEquipment: equipment,
+                              if (equipment.isArchived) ...[
+                                const SizedBox(height: 14),
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: palette.subtleSurface,
+                                    borderRadius: AppDimensions.borderRadius,
+                                    border: Border.all(
+                                      color: palette.hairlineBorder,
+                                      width: AppDimensions.borderWidth,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.archive_outlined,
+                                        size: 18,
+                                        color: palette.secondaryText,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'ARCHIVED ASSET — Hidden from active KPIs and directory. Audit history is preserved.',
+                                          style: AppTypography.mono(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: palette.secondaryText,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              );
-                            },
-                      icon: const Icon(Icons.edit_outlined),
-                      label: const Text('Edit Equipment Details'),
-                    ),
-                    if (auth.canDeleteEquipmentDirectly) ...[
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed:
-                            !isOnline ||
-                                equipment.isPendingSync ||
-                                provider.isMutating
-                            ? null
-                            : () => _confirmAdminDelete(context, equipment),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.brokenText,
-                          side: BorderSide(
-                            color: AppColors.brokenText.withValues(alpha: 0.45),
-                            width: AppDimensions.borderWidth,
-                          ),
-                        ),
-                        icon: const Icon(Icons.delete_outline),
-                        label: const Text('Delete Equipment'),
-                      ),
-                    ] else if (auth.canRequestEquipmentDeletion) ...[
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed:
-                            !isOnline ||
-                                equipment.isPendingSync ||
-                                provider.isMutating ||
-                                equipment.hasPendingDeletionRequest
-                            ? null
-                            : () => _confirmTechnicianRequestDeletion(
-                                context,
-                                equipment,
-                              ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.brokenText,
-                          side: BorderSide(
-                            color: AppColors.brokenText.withValues(alpha: 0.45),
-                            width: AppDimensions.borderWidth,
-                          ),
-                        ),
-                        icon: const Icon(Icons.delete_outline),
-                        label: Text(
-                          equipment.hasPendingDeletionRequest
-                              ? 'Deletion Request Pending'
-                              : 'Request Asset Deletion',
-                        ),
-                      ),
-                    ],
-                    if (!isOnline) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        'Editing, archiving, and deletion actions require an internet connection.',
-                        style: AppTypography.mono(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.secondaryText,
-                        ),
-                      ),
-                    ],
-                  ],
-                  if (!auth.canLogMaintenance && !auth.canManageEquipment) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.subtleSurface,
-                        borderRadius: AppDimensions.borderRadius,
-                        border: Border.all(
-                          color: AppColors.hairlineBorder,
-                          width: AppDimensions.borderWidth,
-                        ),
-                      ),
-                      child: Text(
-                        'READ-ONLY ACCESS // VIEWER ROLE',
-                        style: AppTypography.mono(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.secondaryText,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 22),
-                  StreamBuilder<List<MaintenanceLog>>(
-                    stream: _logsStream,
-                    builder: (context, logSnapshot) {
-                      final logs = provider.mergeLogsForAsset(
-                        equipment.assetId,
-                        logSnapshot.data,
-                      );
-                      final entryWord = logs.length == 1 ? 'ENTRY' : 'ENTRIES';
-
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'MAINTENANCE HISTORY',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.sectionHeader(),
+                              ],
+                              if (equipment.isArchived &&
+                                  auth.canArchiveEquipment) ...[
+                                const SizedBox(height: 12),
+                                ElevatedButton.icon(
+                                  onPressed: isOnline
+                                      ? () =>
+                                            _confirmArchive(context, equipment)
+                                      : null,
+                                  icon: const Icon(Icons.unarchive_outlined),
+                                  label: const Text('Restore Equipment'),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '${logs.length} $entryWord',
-                                style: AppTypography.mono(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.secondaryText,
+                              ],
+                              if (!equipment.isArchived &&
+                                  auth.canLogMaintenance) ...[
+                                const SizedBox(height: 14),
+                                ElevatedButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => UpdateStatusScreen(
+                                          equipment: equipment,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.assignment_turned_in_outlined,
+                                  ),
+                                  label: const Text(
+                                    'Update Status / Log Issue',
+                                  ),
                                 ),
+                              ],
+                              if (auth.canManageEquipment) ...[
+                                const SizedBox(height: 10),
+                                OutlinedButton.icon(
+                                  onPressed: !isOnline ||
+                                          equipment.isPendingSync
+                                      ? null
+                                      : () {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) =>
+                                                  AddEditEquipmentScreen(
+                                                    existingEquipment:
+                                                        equipment,
+                                                  ),
+                                            ),
+                                          );
+                                        },
+                                  icon: const Icon(Icons.edit_outlined),
+                                  label: const Text('Edit Equipment Details'),
+                                ),
+                                if (auth.canDeleteEquipmentDirectly) ...[
+                                  const SizedBox(height: 10),
+                                  OutlinedButton.icon(
+                                    onPressed:
+                                        !isOnline ||
+                                            equipment.isPendingSync ||
+                                            provider.isMutating
+                                        ? null
+                                        : () => _confirmAdminDelete(
+                                            context,
+                                            equipment,
+                                          ),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: palette.brokenText,
+                                      side: BorderSide(
+                                        color: palette.brokenText.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                        width: AppDimensions.borderWidth,
+                                      ),
+                                    ),
+                                    icon: const Icon(Icons.delete_outline),
+                                    label: const Text('Delete Equipment'),
+                                  ),
+                                ] else if (auth
+                                    .canRequestEquipmentDeletion) ...[
+                                  const SizedBox(height: 10),
+                                  OutlinedButton.icon(
+                                    onPressed:
+                                        !isOnline ||
+                                            equipment.isPendingSync ||
+                                            provider.isMutating ||
+                                            equipment.hasPendingDeletionRequest
+                                        ? null
+                                        : () =>
+                                              _confirmTechnicianRequestDeletion(
+                                                context,
+                                                equipment,
+                                              ),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: palette.brokenText,
+                                      side: BorderSide(
+                                        color: palette.brokenText.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                        width: AppDimensions.borderWidth,
+                                      ),
+                                    ),
+                                    icon: const Icon(Icons.delete_outline),
+                                    label: Text(
+                                      equipment.hasPendingDeletionRequest
+                                          ? 'Deletion Request Pending'
+                                          : 'Request Asset Deletion',
+                                    ),
+                                  ),
+                                ],
+                                if (!isOnline) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Editing, archiving, and deletion actions require an internet connection.',
+                                    style: AppTypography.mono(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: palette.secondaryText,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                              if (!auth.canLogMaintenance &&
+                                  !auth.canManageEquipment) ...[
+                                const SizedBox(height: 14),
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: palette.subtleSurface,
+                                    borderRadius: AppDimensions.borderRadius,
+                                    border: Border.all(
+                                      color: palette.hairlineBorder,
+                                      width: AppDimensions.borderWidth,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'READ-ONLY ACCESS // VIEWER ROLE',
+                                    style: AppTypography.mono(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.secondaryText,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 22),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Semantics(
+                                      header: true,
+                                      child: Text(
+                                        'MAINTENANCE HISTORY',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.sectionHeader(
+                                          color: palette.secondaryText,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '${logs.length} $entryWord',
+                                    style: AppTypography.mono(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.secondaryText,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
-                          if (logSnapshot.connectionState ==
-                                  ConnectionState.waiting &&
-                              !logSnapshot.hasData &&
-                              logs.isEmpty &&
-                              isOnline)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 24),
-                              child: Center(
-                                child: CircularProgressIndicator(
-                                  color: AppColors.primarySlate,
-                                ),
+                        ),
+                      ),
+                      if (logsWaiting)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                color: palette.primaryBrandText,
                               ),
-                            )
-                          else if (logs.isEmpty)
-                            Container(
+                            ),
+                          ),
+                        )
+                      else if (logs.isEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                          sliver: SliverToBoxAdapter(
+                            child: Container(
                               padding: const EdgeInsets.all(16),
                               decoration: BoxDecoration(
-                                color: AppColors.cardSurface,
+                                color: palette.cardSurface,
                                 borderRadius: AppDimensions.borderRadius,
                                 border: Border.all(
-                                  color: AppColors.hairlineBorder,
+                                  color: palette.hairlineBorder,
                                   width: AppDimensions.borderWidth,
                                 ),
                               ),
@@ -701,29 +802,51 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
                                 'NO MAINTENANCE LOGS RECORDED',
                                 style: AppTypography.mono(
                                   fontSize: 12,
-                                  color: AppColors.secondaryText,
-                                ),
-                              ),
-                            )
-                          else
-                            ...logs.map(
-                              (log) => Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: _MaintenanceLogTile(
-                                  log: log,
-                                  timestampText: _timestampFormat.format(
-                                    log.createdAt,
-                                  ),
+                                  color: palette.secondaryText,
                                 ),
                               ),
                             ),
-                        ],
-                      );
-                    },
+                          ),
+                        )
+                      else ...[
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                          sliver: SliverList.separated(
+                            itemCount: logs.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final log = logs[index];
+                              return _MaintenanceLogTile(
+                                log: log,
+                                timestampText: _timestampFormat.format(
+                                  log.createdAt,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        if (canLoadOlder)
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                            sliver: SliverToBoxAdapter(
+                              child: OutlinedButton.icon(
+                                onPressed: _loadOlderLogs,
+                                icon: const Icon(Icons.expand_more),
+                                label: const Text('Load Older Logs'),
+                              ),
+                            ),
+                          )
+                        else
+                          const SliverToBoxAdapter(
+                            child: SizedBox(height: 12),
+                          ),
+                      ],
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
         );
       },
@@ -742,13 +865,15 @@ class _EquipmentHeaderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.cardSurface,
+        color: palette.cardSurface,
         borderRadius: AppDimensions.borderRadius,
         border: Border.all(
-          color: AppColors.hairlineBorder,
+          color: palette.hairlineBorder,
           width: AppDimensions.borderWidth,
         ),
       ),
@@ -765,7 +890,7 @@ class _EquipmentHeaderCard extends StatelessWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.subtleSurface,
+                    color: palette.subtleSurface,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -775,7 +900,7 @@ class _EquipmentHeaderCard extends StatelessWidget {
                     style: AppTypography.mono(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.primarySlate,
+                      color: palette.primaryBrandText,
                     ),
                   ),
                 ),
@@ -790,13 +915,13 @@ class _EquipmentHeaderCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
                 color: equipment.hasSyncConflict
-                    ? AppColors.brokenFill
-                    : AppColors.accentSoftFill,
+                    ? palette.brokenFill
+                    : palette.accentSoftFill,
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(
                   color: (equipment.hasSyncConflict
-                          ? AppColors.brokenText
-                          : AppColors.calibrationOrange)
+                          ? palette.brokenText
+                          : palette.accentOrange)
                       .withValues(alpha: 0.3),
                 ),
               ),
@@ -808,8 +933,8 @@ class _EquipmentHeaderCard extends StatelessWidget {
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
                   color: equipment.hasSyncConflict
-                      ? AppColors.brokenText
-                      : AppColors.calibrationOrangeText,
+                      ? palette.brokenText
+                      : palette.accentOrangeText,
                 ),
               ),
             ),
@@ -817,7 +942,10 @@ class _EquipmentHeaderCard extends StatelessWidget {
           const SizedBox(height: 14),
           Text(
             equipment.name,
-            style: AppTypography.heading(fontSize: 20),
+            style: AppTypography.heading(
+              fontSize: 20,
+              color: palette.primaryText,
+            ),
           ),
           const SizedBox(height: 12),
           const Divider(),
@@ -839,7 +967,7 @@ class _EquipmentHeaderCard extends StatelessWidget {
             style: AppTypography.mono(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
           const SizedBox(height: 4),
@@ -863,6 +991,8 @@ class _MetadataRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -873,7 +1003,7 @@ class _MetadataRow extends StatelessWidget {
             style: AppTypography.mono(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
         ),
@@ -884,12 +1014,12 @@ class _MetadataRow extends StatelessWidget {
                 ? AppTypography.mono(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.primaryText,
+                    color: palette.primaryText,
                   )
                 : AppTypography.label(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.primaryText,
+                    color: palette.primaryText,
                   ),
           ),
         ),
@@ -909,178 +1039,175 @@ class _MaintenanceLogTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final newStyle = EquipmentStatusStyle.of(log.newStatus);
+    final palette = context.palette;
+    final newStyle = EquipmentStatusStyle.of(log.newStatus, palette: palette);
 
-    return Container(
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.cardSurface,
+        color: palette.cardSurface,
         borderRadius: AppDimensions.borderRadius,
         border: Border.all(
-          color: AppColors.hairlineBorder,
+          color: palette.hairlineBorder,
           width: AppDimensions.borderWidth,
         ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppDimensions.radiusValue - 1),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
+        child: Container(
+          margin: const EdgeInsets.all(AppDimensions.borderWidth),
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(
+                color: newStyle.textColor.withValues(alpha: 0.75),
                 width: 3,
-                color: newStyle.textColor.withValues(alpha: 0.7),
               ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.accentSoftFill,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              log.actionType.badgeLabel,
-                              style: AppTypography.mono(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.calibrationOrangeText,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            log.offlineRecordedAt != null && !log.isPendingSync
-                                ? 'Recorded ${DateFormat('yyyy-MM-dd HH:mm').format(log.offlineRecordedAt!)} · Synced ${DateFormat('HH:mm').format(log.createdAt)}'
-                                : timestampText,
-                            style: AppTypography.mono(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.secondaryText,
-                            ),
-                          ),
-                          if (log.hasSyncConflict)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.brokenFill,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'CONFLICT',
-                                style: AppTypography.mono(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.brokenText,
-                                ),
-                              ),
-                            )
-                          else if (log.isPendingSync)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.accentSoftFill,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'PENDING SYNC',
-                                style: AppTypography.mono(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.calibrationOrangeText,
-                                ),
-                              ),
-                            )
-                          else if (log.offlineRecordedAt != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.subtleSurface,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: AppColors.hairlineBorder,
-                                ),
-                              ),
-                              child: Text(
-                                'OFFLINE',
-                                style: AppTypography.mono(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primarySlate,
-                                ),
-                              ),
-                            ),
-                        ],
+            ),
+          ),
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.accentSoftFill,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      log.actionType.badgeLabel,
+                      style: AppTypography.mono(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: palette.accentOrangeText,
                       ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: newStyle.fillColor,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: newStyle.textColor.withValues(alpha: 0.22),
-                            width: AppDimensions.borderWidth,
-                          ),
-                        ),
-                        child: Text(
-                          log.transitionLabel,
-                          style: AppTypography.mono(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: newStyle.textColor,
-                          ),
+                    ),
+                  ),
+                  Text(
+                    log.offlineRecordedAt != null && !log.isPendingSync
+                        ? 'Recorded ${DateFormat('yyyy-MM-dd HH:mm').format(log.offlineRecordedAt!)} · Synced ${DateFormat('HH:mm').format(log.createdAt)}'
+                        : timestampText,
+                    style: AppTypography.mono(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: palette.secondaryText,
+                    ),
+                  ),
+                  if (log.hasSyncConflict)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.brokenFill,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'CONFLICT',
+                        style: AppTypography.mono(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: palette.brokenText,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      if (log.note.isEmpty)
-                        Text(
-                          'No remarks recorded.',
-                          style: AppTypography.body(
-                            fontSize: 13,
-                            color: AppColors.secondaryText,
-                          ).copyWith(fontStyle: FontStyle.italic),
-                        )
-                      else
-                        Text(
-                          log.note,
-                          style: AppTypography.body(
-                            fontSize: 14,
-                            color: AppColors.primaryText,
-                          ),
-                        ),
-                      const SizedBox(height: 10),
-                      const Divider(),
-                      const SizedBox(height: 8),
-                      ActorAttributionBadge(
-                        actor: log.performedBy,
-                        compact: true,
+                    )
+                  else if (log.isPendingSync)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
                       ),
-                    ],
+                      decoration: BoxDecoration(
+                        color: palette.accentSoftFill,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'PENDING SYNC',
+                        style: AppTypography.mono(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: palette.accentOrangeText,
+                        ),
+                      ),
+                    )
+                  else if (log.offlineRecordedAt != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.subtleSurface,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: palette.hairlineBorder,
+                        ),
+                      ),
+                      child: Text(
+                        'OFFLINE',
+                        style: AppTypography.mono(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: palette.primaryBrandText,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: newStyle.fillColor,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: newStyle.textColor.withValues(alpha: 0.22),
+                    width: AppDimensions.borderWidth,
                   ),
                 ),
+                child: Text(
+                  log.transitionLabel,
+                  style: AppTypography.mono(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: newStyle.textColor,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (log.note.isEmpty)
+                Text(
+                  'No remarks recorded.',
+                  style: AppTypography.body(
+                    fontSize: 13,
+                    color: palette.secondaryText,
+                  ).copyWith(fontStyle: FontStyle.italic),
+                )
+              else
+                Text(
+                  log.note,
+                  style: AppTypography.body(
+                    fontSize: 14,
+                    color: palette.primaryText,
+                  ),
+                ),
+              const SizedBox(height: 10),
+              const Divider(),
+              const SizedBox(height: 8),
+              ActorAttributionBadge(
+                actor: log.performedBy,
+                compact: true,
               ),
             ],
           ),
@@ -1112,13 +1239,18 @@ class _AdminDeleteEquipmentDialogState
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final eq = widget.equipment;
+
     return AlertDialog(
       title: Text(
         eq.hasPendingDeletionRequest
             ? 'Approve & Delete ${eq.assetId}?'
             : 'Delete ${eq.assetId}?',
-        style: AppTypography.heading(fontSize: 18),
+        style: AppTypography.heading(
+          fontSize: 18,
+          color: palette.primaryText,
+        ),
       ),
       content: SingleChildScrollView(
         child: Column(
@@ -1127,7 +1259,7 @@ class _AdminDeleteEquipmentDialogState
           children: [
             Text(
               '${eq.name} will be removed from Dashboard, Directory, Archived, and NFC/HID search. Its record and audit history will remain preserved in Firestore to prevent insider sabotage.',
-              style: AppTypography.body(color: AppColors.secondaryText),
+              style: AppTypography.body(color: palette.secondaryText),
             ),
             if (eq.hasPendingDeletionRequest &&
                 eq.deletionRequestReason?.trim().isNotEmpty == true) ...[
@@ -1135,14 +1267,14 @@ class _AdminDeleteEquipmentDialogState
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.brokenFill,
+                  color: palette.brokenFill,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   'Technician request: ${eq.deletionRequestReason}',
                   style: AppTypography.body(
                     fontSize: 12,
-                    color: AppColors.brokenText,
+                    color: palette.brokenText,
                   ),
                 ),
               ),
@@ -1174,7 +1306,7 @@ class _AdminDeleteEquipmentDialogState
             confirmed: true,
             reason: _reasonController.text.trim(),
           )),
-          style: TextButton.styleFrom(foregroundColor: AppColors.brokenText),
+          style: TextButton.styleFrom(foregroundColor: palette.brokenText),
           child: Text(
             eq.hasPendingDeletionRequest ? 'Approve & Delete' : 'Delete',
           ),
@@ -1206,10 +1338,15 @@ class _DenyDeletionRequestDialogState
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return AlertDialog(
       title: Text(
         'Deny Deletion Request?',
-        style: AppTypography.heading(fontSize: 18),
+        style: AppTypography.heading(
+          fontSize: 18,
+          color: palette.primaryText,
+        ),
       ),
       content: SingleChildScrollView(
         child: Column(
@@ -1218,7 +1355,7 @@ class _DenyDeletionRequestDialogState
           children: [
             Text(
               '${widget.assetId} will stay active and the pending deletion request flag will be cleared.',
-              style: AppTypography.body(color: AppColors.secondaryText),
+              style: AppTypography.body(color: palette.secondaryText),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -1279,10 +1416,15 @@ class _RequestAssetDeletionDialogState
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return AlertDialog(
       title: Text(
         'Request Deletion of ${widget.equipment.assetId}?',
-        style: AppTypography.heading(fontSize: 18),
+        style: AppTypography.heading(
+          fontSize: 18,
+          color: palette.primaryText,
+        ),
       ),
       content: SingleChildScrollView(
         child: Form(
@@ -1293,7 +1435,7 @@ class _RequestAssetDeletionDialogState
             children: [
               Text(
                 'Provide a brief description explaining why ${widget.equipment.name} should be deleted. An administrator will approve or deny your request.',
-                style: AppTypography.body(color: AppColors.secondaryText),
+                style: AppTypography.body(color: palette.secondaryText),
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -1326,7 +1468,7 @@ class _RequestAssetDeletionDialogState
         ),
         TextButton(
           onPressed: _submit,
-          style: TextButton.styleFrom(foregroundColor: AppColors.brokenText),
+          style: TextButton.styleFrom(foregroundColor: palette.brokenText),
           child: const Text('Submit Request'),
         ),
       ],

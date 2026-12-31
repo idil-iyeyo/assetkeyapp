@@ -130,6 +130,7 @@ class OrgMember {
     this.statusReason,
     this.deletionRequestedAt,
     this.deletionRequestReason,
+    this.peerAdminUid,
     this.deletedAt,
     this.deletedByUid,
     this.deletedByName,
@@ -150,6 +151,7 @@ class OrgMember {
   final String? statusReason;
   final DateTime? deletionRequestedAt;
   final String? deletionRequestReason;
+  final String? peerAdminUid;
   final DateTime? deletedAt;
   final String? deletedByUid;
   final String? deletedByName;
@@ -208,6 +210,7 @@ class OrgMember {
         'deletionRequestedAt': deletionRequestedAt!.toIso8601String(),
       if (deletionRequestReason != null)
         'deletionRequestReason': deletionRequestReason,
+      if (peerAdminUid != null) 'peerAdminUid': peerAdminUid,
       if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
       if (deletedByUid != null) 'deletedByUid': deletedByUid,
       if (deletedByName != null) 'deletedByName': deletedByName,
@@ -231,6 +234,7 @@ class OrgMember {
     bool clearStatusReason = false,
     DateTime? deletionRequestedAt,
     String? deletionRequestReason,
+    String? peerAdminUid,
     bool clearDeletionRequest = false,
     DateTime? deletedAt,
     String? deletedByUid,
@@ -258,6 +262,9 @@ class OrgMember {
       deletionRequestReason: clearDeletionRequest
           ? null
           : (deletionRequestReason ?? this.deletionRequestReason),
+      peerAdminUid: clearDeletionRequest
+          ? null
+          : (peerAdminUid ?? this.peerAdminUid),
       deletedAt: deletedAt ?? this.deletedAt,
       deletedByUid: deletedByUid ?? this.deletedByUid,
       deletedByName: deletedByName ?? this.deletedByName,
@@ -287,6 +294,7 @@ class OrgMember {
       statusReason: map['statusReason'] as String?,
       deletionRequestedAt: _parseTimestamp(map['deletionRequestedAt']),
       deletionRequestReason: map['deletionRequestReason'] as String?,
+      peerAdminUid: map['peerAdminUid'] as String?,
       deletedAt: _parseTimestamp(map['deletedAt']),
       deletedByUid: map['deletedByUid'] as String?,
       deletedByName: map['deletedByName'] as String?,

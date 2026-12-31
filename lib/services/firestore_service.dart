@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
 import 'package:assetkeyapp/models/equipment.dart';
@@ -62,13 +63,21 @@ class SyncItemOutcome {
 /// Includes atomic `WriteBatch` commits and a realistic local sandbox fallback
 /// for development previews and automated widget tests.
 class FirestoreService {
-  FirestoreService({bool useLocalFallback = false})
-    : _useLocalFallback = useLocalFallback { // ignore: prefer_initializing_formals
-    _initLocalSeedData();
+  FirestoreService({
+    bool useLocalFallback = false,
+    @visibleForTesting bool? allowLocalFallback,
+  }) : _allowLocalFallback = allowLocalFallback ?? !kReleaseMode,
+       _useLocalFallback =
+           useLocalFallback && (allowLocalFallback ?? !kReleaseMode) {
+    if (_useLocalFallback) {
+      _initLocalSeedData();
+    }
   }
 
+  final bool _allowLocalFallback;
   bool _useLocalFallback;
   bool get isLocalFallbackMode => _useLocalFallback;
+  bool get allowLocalFallback => _allowLocalFallback;
 
   final StreamController<void> _localChangeController =
       StreamController<void>.broadcast();
@@ -101,8 +110,12 @@ class FirestoreService {
 
   /// Runtime toggle between local seeded preview mode and live Cloud Firestore.
   void setLocalFallbackMode(bool enabled) {
-    if (_useLocalFallback == enabled) return;
-    _useLocalFallback = enabled;
+    final effective = enabled && _allowLocalFallback;
+    if (_useLocalFallback == effective) return;
+    _useLocalFallback = effective;
+    if (effective) {
+      _initLocalSeedData();
+    }
     _notifyLocalListeners();
   }
 
@@ -613,12 +626,69 @@ class FirestoreService {
       throw StateError('Only approved accounts can request deletion.');
     }
     if (member.role == MemberRole.admin) {
-      final adminCount = await countApprovedAdmins(orgId);
-      if (adminCount <= 1) {
+      String? peerAdminUid;
+      if (_useLocalFallback) {
+        final peers = _localOrgMembers(orgId).values.where(
+          (m) =>
+              m.uid != uid &&
+              m.status == MembershipStatus.approved &&
+              m.role == MemberRole.admin,
+        );
+        if (peers.isNotEmpty) {
+          peerAdminUid = peers.first.uid;
+        }
+        if (peerAdminUid == null) {
+          throw StateError(
+            'SOLE_ADMIN_BLOCKED: Promote another administrator before requesting account deletion.',
+          );
+        }
+        _localOrgMembers(orgId)[uid] = member.copyWith(
+          status: MembershipStatus.pendingDeletion,
+          deletionRequestedAt: DateTime.now(),
+          deletionRequestReason: reasonValue,
+          peerAdminUid: peerAdminUid,
+        );
+        _notifyLocalListeners();
+        return;
+      }
+
+      final approvedAdminsSnap = await _membersRef(orgId)
+          .where('status', isEqualTo: MembershipStatus.approved.value)
+          .get();
+      for (final doc in approvedAdminsSnap.docs) {
+        if (doc.id != uid && doc.data()['role'] == MemberRole.admin.value) {
+          peerAdminUid = doc.id;
+          break;
+        }
+      }
+      if (peerAdminUid == null) {
         throw StateError(
           'SOLE_ADMIN_BLOCKED: Promote another administrator before requesting account deletion.',
         );
       }
+
+      final verifiedPeerUid = peerAdminUid;
+      final selfRef = _membersRef(orgId).doc(uid);
+      final peerRef = _membersRef(orgId).doc(verifiedPeerUid);
+      await _firestore.runTransaction<void>((tx) async {
+        final peerSnap = await tx.get(peerRef);
+        final peerData = peerSnap.data();
+        if (!peerSnap.exists ||
+            peerData == null ||
+            peerData['status'] != MembershipStatus.approved.value ||
+            peerData['role'] != MemberRole.admin.value) {
+          throw StateError(
+            'SOLE_ADMIN_BLOCKED: Promote another administrator before requesting account deletion.',
+          );
+        }
+        tx.update(selfRef, <String, dynamic>{
+          'status': MembershipStatus.pendingDeletion.value,
+          'deletionRequestedAt': FieldValue.serverTimestamp(),
+          'deletionRequestReason': reasonValue,
+          'peerAdminUid': verifiedPeerUid,
+        });
+      });
+      return;
     }
 
     if (_useLocalFallback) {
@@ -755,6 +825,7 @@ class FirestoreService {
       'status': MembershipStatus.approved.value,
       'deletionRequestedAt': null,
       'deletionRequestReason': null,
+      'peerAdminUid': null,
       'reviewedAt': FieldValue.serverTimestamp(),
       'reviewedByUid': adminActor.uid,
       'reviewedByName': adminActor.fullName,
@@ -973,8 +1044,9 @@ class FirestoreService {
 
   Stream<List<MaintenanceLog>> watchMaintenanceLogs(
     String orgId,
-    String assetId,
-  ) {
+    String assetId, {
+    int limit = AppConfig.perAssetLogsPageSize,
+  }) {
     final normalizedId = Equipment.normalizeAssetId(assetId);
     if (_useLocalFallback) {
       return _localStream(() {
@@ -982,13 +1054,14 @@ class FirestoreService {
             .where((log) => log.assetId == normalizedId)
             .toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        return logs;
+        return logs.length > limit ? logs.sublist(0, limit) : logs;
       });
     }
 
     return _logsRef(orgId)
         .where('assetId', isEqualTo: normalizedId)
         .orderBy('createdAt', descending: true)
+        .limit(limit)
         .snapshots()
         .map((snapshot) {
           return snapshot.docs
@@ -1116,8 +1189,9 @@ class FirestoreService {
 
     if (_useLocalFallback) {
       _localLogSequence++;
+      final logId = 'LOG-$_localLogSequence';
       final log = MaintenanceLog(
-        logId: 'LOG-$_localLogSequence',
+        logId: logId,
         orgId: orgId,
         assetId: normalizedId,
         equipmentName: cleanEquipment.name,
@@ -1131,7 +1205,9 @@ class FirestoreService {
         performedByRole: actor.role,
         createdAt: now,
       );
-      _localOrgEquipment(orgId)[normalizedId] = cleanEquipment;
+      _localOrgEquipment(orgId)[normalizedId] = cleanEquipment.copyWith(
+        lastLogId: logId,
+      );
       _localOrgLogs(orgId).insert(0, log);
       _notifyLocalListeners();
       return;
@@ -1141,7 +1217,12 @@ class FirestoreService {
     final equipmentDoc = _equipmentRef(orgId).doc(normalizedId);
     final logDoc = _logsRef(orgId).doc();
 
-    batch.set(equipmentDoc, cleanEquipment.toMap(useServerTimestamps: true));
+    batch.set(
+      equipmentDoc,
+      cleanEquipment.copyWith(lastLogId: logDoc.id).toMap(
+        useServerTimestamps: true,
+      ),
+    );
     batch.set(
       logDoc,
       MaintenanceLog(
@@ -1187,6 +1268,8 @@ class FirestoreService {
       if (existing == null) {
         throw StateError('Asset "$normalizedId" not found.');
       }
+      _localLogSequence++;
+      final logId = 'LOG-$_localLogSequence';
       orgEq[normalizedId] = existing.copyWith(
         name: updated.name,
         roomLocation: updated.roomLocation,
@@ -1196,12 +1279,12 @@ class FirestoreService {
         updatedByName: actor.fullName,
         updatedByStaffId: actor.staffId,
         updatedByRole: actor.role,
+        lastLogId: logId,
       );
-      _localLogSequence++;
       _localOrgLogs(orgId).insert(
         0,
         MaintenanceLog(
-          logId: 'LOG-$_localLogSequence',
+          logId: logId,
           orgId: orgId,
           assetId: normalizedId,
           equipmentName: updated.name,
@@ -1233,6 +1316,7 @@ class FirestoreService {
       'updatedByName': actor.fullName,
       'updatedByStaffId': actor.staffId,
       'updatedByRole': actor.role.value,
+      'lastLogId': logDoc.id,
     });
 
     batch.set(
@@ -1280,6 +1364,8 @@ class FirestoreService {
         : 'Asset restored from archive by administrator.';
 
     if (_useLocalFallback) {
+      _localLogSequence++;
+      final logId = 'LOG-$_localLogSequence';
       _localOrgEquipment(orgId)[normalizedId] = existing.copyWith(
         isArchived: archived,
         lastInspectedAt: now,
@@ -1287,12 +1373,12 @@ class FirestoreService {
         updatedByName: actor.fullName,
         updatedByStaffId: actor.staffId,
         updatedByRole: actor.role,
+        lastLogId: logId,
       );
-      _localLogSequence++;
       _localOrgLogs(orgId).insert(
         0,
         MaintenanceLog(
-          logId: 'LOG-$_localLogSequence',
+          logId: logId,
           orgId: orgId,
           assetId: normalizedId,
           equipmentName: existing.name,
@@ -1322,6 +1408,7 @@ class FirestoreService {
       'updatedByName': actor.fullName,
       'updatedByStaffId': actor.staffId,
       'updatedByRole': actor.role.value,
+      'lastLogId': logDoc.id,
     });
 
     batch.set(
@@ -1385,6 +1472,8 @@ class FirestoreService {
     final logNote = 'Deletion requested: $cleanReason';
 
     if (_useLocalFallback) {
+      _localLogSequence++;
+      final logId = 'LOG-$_localLogSequence';
       _localOrgEquipment(orgId)[normalizedId] = existing.copyWith(
         deletionRequestStatus: 'pending',
         deletionRequestedAt: now,
@@ -1397,12 +1486,12 @@ class FirestoreService {
         updatedByName: actor.fullName,
         updatedByStaffId: actor.staffId,
         updatedByRole: actor.role,
+        lastLogId: logId,
       );
-      _localLogSequence++;
       _localOrgLogs(orgId).insert(
         0,
         MaintenanceLog(
-          logId: 'LOG-$_localLogSequence',
+          logId: logId,
           orgId: orgId,
           assetId: normalizedId,
           equipmentName: existing.name,
@@ -1437,6 +1526,7 @@ class FirestoreService {
       'updatedByName': actor.fullName,
       'updatedByStaffId': actor.staffId,
       'updatedByRole': actor.role.value,
+      'lastLogId': logDoc.id,
     });
 
     batch.set(
@@ -1498,6 +1588,8 @@ class FirestoreService {
         : 'Deletion request denied by administrator.';
 
     if (_useLocalFallback) {
+      _localLogSequence++;
+      final logId = 'LOG-$_localLogSequence';
       _localOrgEquipment(orgId)[normalizedId] = existing.copyWith(
         clearDeletionRequest: true,
         lastInspectedAt: now,
@@ -1505,12 +1597,12 @@ class FirestoreService {
         updatedByName: adminActor.fullName,
         updatedByStaffId: adminActor.staffId,
         updatedByRole: adminActor.role,
+        lastLogId: logId,
       );
-      _localLogSequence++;
       _localOrgLogs(orgId).insert(
         0,
         MaintenanceLog(
-          logId: 'LOG-$_localLogSequence',
+          logId: logId,
           orgId: orgId,
           assetId: normalizedId,
           equipmentName: existing.name,
@@ -1545,6 +1637,7 @@ class FirestoreService {
       'updatedByName': adminActor.fullName,
       'updatedByStaffId': adminActor.staffId,
       'updatedByRole': adminActor.role.value,
+      'lastLogId': logDoc.id,
     });
 
     batch.set(
@@ -1612,6 +1705,8 @@ class FirestoreService {
     final now = DateTime.now();
 
     if (_useLocalFallback) {
+      _localLogSequence++;
+      final logId = 'LOG-$_localLogSequence';
       _localOrgEquipment(orgId)[normalizedId] = existing.copyWith(
         isDeleted: true,
         deletedAt: now,
@@ -1625,12 +1720,12 @@ class FirestoreService {
         updatedByName: adminActor.fullName,
         updatedByStaffId: adminActor.staffId,
         updatedByRole: adminActor.role,
+        lastLogId: logId,
       );
-      _localLogSequence++;
       _localOrgLogs(orgId).insert(
         0,
         MaintenanceLog(
-          logId: 'LOG-$_localLogSequence',
+          logId: logId,
           orgId: orgId,
           assetId: normalizedId,
           equipmentName: existing.name,
@@ -1666,6 +1761,7 @@ class FirestoreService {
       'updatedByName': adminActor.fullName,
       'updatedByStaffId': adminActor.staffId,
       'updatedByRole': adminActor.role.value,
+      'lastLogId': logDoc.id,
     };
     batch.update(equipmentDoc, updateData);
 
@@ -1721,8 +1817,9 @@ class FirestoreService {
         throw StateError('Asset "$normalizedId" not found.');
       }
       _localLogSequence++;
+      final logId = 'LOG-$_localLogSequence';
       final logEntry = MaintenanceLog(
-        logId: 'LOG-$_localLogSequence',
+        logId: logId,
         orgId: orgId,
         assetId: normalizedId,
         equipmentName: equipmentName,
@@ -1744,6 +1841,7 @@ class FirestoreService {
         updatedByName: actor.fullName,
         updatedByStaffId: actor.staffId,
         updatedByRole: actor.role,
+        lastLogId: logId,
       );
       _localOrgLogs(orgId).insert(0, logEntry);
       _notifyLocalListeners();
@@ -1761,6 +1859,7 @@ class FirestoreService {
       'updatedByName': actor.fullName,
       'updatedByStaffId': actor.staffId,
       'updatedByRole': actor.role.value,
+      'lastLogId': logDoc.id,
     });
 
     batch.set(
@@ -1854,8 +1953,9 @@ class FirestoreService {
       }
 
       _localLogSequence++;
+      final logId = 'LOG-$_localLogSequence';
       final log = MaintenanceLog(
-        logId: 'LOG-$_localLogSequence',
+        logId: logId,
         orgId: item.orgId,
         assetId: normalizedId,
         equipmentName: equipment.name,
@@ -1870,7 +1970,7 @@ class FirestoreService {
         createdAt: now,
         offlineRecordedAt: item.recordedAt,
       );
-      orgEq[normalizedId] = equipment;
+      orgEq[normalizedId] = equipment.copyWith(lastLogId: logId);
       _localOrgLogs(item.orgId).insert(0, log);
       _notifyLocalListeners();
       return SyncItemOutcome.synced(committedTimestamp: now);
@@ -1905,7 +2005,12 @@ class FirestoreService {
           );
         }
 
-        tx.set(equipmentDoc, equipment.toMap(useServerTimestamps: true));
+        tx.set(
+          equipmentDoc,
+          equipment.copyWith(lastLogId: logDoc.id).toMap(
+            useServerTimestamps: true,
+          ),
+        );
         tx.set(
           logDoc,
           MaintenanceLog(
@@ -2010,8 +2115,9 @@ class FirestoreService {
       }
 
       _localLogSequence++;
+      final logId = 'LOG-$_localLogSequence';
       final logEntry = MaintenanceLog(
-        logId: 'LOG-$_localLogSequence',
+        logId: logId,
         orgId: item.orgId,
         assetId: normalizedId,
         equipmentName: serverEq.name,
@@ -2033,6 +2139,7 @@ class FirestoreService {
         updatedByName: item.actor.fullName,
         updatedByStaffId: item.actor.staffId,
         updatedByRole: item.actor.role,
+        lastLogId: logId,
       );
       _localOrgLogs(item.orgId).insert(0, logEntry);
       _notifyLocalListeners();
@@ -2096,6 +2203,7 @@ class FirestoreService {
           'updatedByName': item.actor.fullName,
           'updatedByStaffId': item.actor.staffId,
           'updatedByRole': item.actor.role.value,
+          'lastLogId': logDoc.id,
         });
         tx.set(
           logDoc,
@@ -2341,6 +2449,7 @@ class FirestoreService {
           updatedByRole: adminActor.role,
           createdAt: now,
           createdByUid: adminActor.uid,
+          lastLogId: logDoc.id,
         ).toMap(useServerTimestamps: true),
       );
       batch.set(

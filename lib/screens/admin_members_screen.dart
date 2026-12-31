@@ -1,5 +1,5 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/config/app_config.dart';
@@ -66,8 +66,15 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final palette = context.palette;
             return AlertDialog(
-              title: Text(title, style: AppTypography.heading(fontSize: 18)),
+              title: Text(
+                title,
+                style: AppTypography.heading(
+                  fontSize: 18,
+                  color: palette.primaryText,
+                ),
+              ),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -75,7 +82,10 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                   children: [
                     Text(
                       '${target.fullName} (${target.staffId})',
-                      style: AppTypography.label(fontWeight: FontWeight.w700),
+                      style: AppTypography.label(
+                        fontWeight: FontWeight.w700,
+                        color: palette.primaryText,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -83,7 +93,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                       style: AppTypography.mono(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.secondaryText,
+                        color: palette.secondaryText,
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -91,7 +101,9 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                       header: true,
                       child: Text(
                         'ASSIGN ROLE',
-                        style: AppTypography.sectionHeader(),
+                        style: AppTypography.sectionHeader(
+                          color: palette.secondaryText,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -113,8 +125,8 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                           button: true,
                           child: Material(
                             color: isSelected
-                                ? AppColors.subtleSurface
-                                : AppColors.cardSurface,
+                                ? palette.subtleSurface
+                                : palette.cardSurface,
                             borderRadius: AppDimensions.borderRadius,
                             child: InkWell(
                               borderRadius: AppDimensions.borderRadius,
@@ -129,8 +141,8 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                                   borderRadius: AppDimensions.borderRadius,
                                   border: Border.all(
                                     color: isSelected
-                                        ? AppColors.primarySlate
-                                        : AppColors.hairlineBorder,
+                                        ? palette.primaryBrandText
+                                        : palette.hairlineBorder,
                                     width: isSelected ? 1.5 : 1.0,
                                   ),
                                 ),
@@ -143,8 +155,8 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                                           : Icons.radio_button_unchecked,
                                       size: 20,
                                       color: isSelected
-                                          ? AppColors.primarySlate
-                                          : AppColors.secondaryText,
+                                          ? palette.primaryBrandText
+                                          : palette.secondaryText,
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
@@ -158,7 +170,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                                             desc,
                                             style: AppTypography.body(
                                               fontSize: 12,
-                                              color: AppColors.secondaryText,
+                                              color: palette.secondaryText,
                                             ),
                                           ),
                                         ],
@@ -352,10 +364,17 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
       );
     } catch (e) {
       if (!mounted) return;
+      final palette = context.palette;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text('DELETE FAILED: $e'),
+          backgroundColor: palette.destructiveFill,
+          content: Text(
+            'DELETE FAILED: $e',
+            style: AppTypography.body(
+              fontSize: 13,
+              color: palette.onDestructiveFill,
+            ),
+          ),
         ),
       );
     }
@@ -390,10 +409,17 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
       );
     } catch (e) {
       if (!mounted) return;
+      final palette = context.palette;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text('DENY FAILED: $e'),
+          backgroundColor: palette.destructiveFill,
+          content: Text(
+            'DENY FAILED: $e',
+            style: AppTypography.body(
+              fontSize: 13,
+              color: palette.onDestructiveFill,
+            ),
+          ),
         ),
       );
     }
@@ -401,6 +427,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final auth = context.watch<AuthProvider>();
     final isOnline = auth.isOnline;
     final adminActor = auth.currentMembership;
@@ -409,7 +436,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
 
     if (!auth.isAdmin || adminActor == null) {
       return Scaffold(
-        backgroundColor: AppColors.appBackground,
+        backgroundColor: palette.appBackground,
         appBar: AppBar(title: const Text('Team & Approvals')),
         body: Center(
           child: Padding(
@@ -420,7 +447,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
               style: AppTypography.mono(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: AppColors.brokenText,
+                color: palette.brokenText,
               ),
             ),
           ),
@@ -443,7 +470,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
     };
 
     return Scaffold(
-      backgroundColor: AppColors.appBackground,
+      backgroundColor: palette.appBackground,
       appBar: AppBar(
         title: const Text('Team & Approvals'),
       ),
@@ -451,11 +478,11 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
         children: [
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            decoration: const BoxDecoration(
-              color: AppColors.cardSurface,
+            decoration: BoxDecoration(
+              color: palette.cardSurface,
               border: Border(
                 bottom: BorderSide(
-                  color: AppColors.hairlineBorder,
+                  color: palette.hairlineBorder,
                   width: AppDimensions.borderWidth,
                 ),
               ),
@@ -514,20 +541,20 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.accentSoftFill,
+                color: palette.accentSoftFill,
                 border: Border(
                   bottom: BorderSide(
-                    color: AppColors.calibrationOrange.withValues(alpha: 0.3),
+                    color: palette.accentOrange.withValues(alpha: 0.32),
                     width: AppDimensions.borderWidth,
                   ),
                 ),
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.cloud_off_outlined,
                     size: 16,
-                    color: AppColors.calibrationOrangeText,
+                    color: palette.accentOrangeText,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -536,7 +563,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                       style: AppTypography.mono(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.calibrationOrangeText,
+                        color: palette.accentOrangeText,
                       ),
                     ),
                   ),
@@ -550,12 +577,12 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
-                color: AppColors.brokenFill,
+                color: palette.brokenFill,
                 child: Text(
                   membersProvider.errorMessage!,
                   style: AppTypography.mono(
                     fontSize: 12,
-                    color: AppColors.brokenText,
+                    color: palette.brokenText,
                   ),
                 ),
               ),
@@ -569,10 +596,10 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                             child: Container(
                               padding: const EdgeInsets.all(18),
                               decoration: BoxDecoration(
-                                color: AppColors.cardSurface,
+                                color: palette.cardSurface,
                                 borderRadius: AppDimensions.borderRadius,
                                 border: Border.all(
-                                  color: AppColors.hairlineBorder,
+                                  color: palette.hairlineBorder,
                                   width: AppDimensions.borderWidth,
                                 ),
                               ),
@@ -582,7 +609,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                                 style: AppTypography.mono(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.secondaryText,
+                                  color: palette.secondaryText,
                                 ),
                               ),
                             ),
@@ -632,9 +659,9 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                           ),
                         ))
                 : membersProvider.isLoading
-                ? const Center(
+                ? Center(
                     child: CircularProgressIndicator(
-                      color: AppColors.primarySlate,
+                      color: palette.primaryBrandText,
                     ),
                   )
                 : displayed.isEmpty
@@ -644,10 +671,10 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                       child: Container(
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
-                          color: AppColors.cardSurface,
+                          color: palette.cardSurface,
                           borderRadius: AppDimensions.borderRadius,
                           border: Border.all(
-                            color: AppColors.hairlineBorder,
+                            color: palette.hairlineBorder,
                             width: AppDimensions.borderWidth,
                           ),
                         ),
@@ -667,7 +694,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                           style: AppTypography.mono(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.secondaryText,
+                            color: palette.secondaryText,
                           ),
                         ),
                       ),
@@ -812,11 +839,13 @@ class _SegmentChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? AppColors.primarySlate : AppColors.subtleSurface,
+        color: selected ? palette.primaryBrandFill : palette.subtleSurface,
         borderRadius: AppDimensions.borderRadius,
         child: InkWell(
           onTap: onTap,
@@ -831,8 +860,8 @@ class _SegmentChip extends StatelessWidget {
               borderRadius: AppDimensions.borderRadius,
               border: Border.all(
                 color: selected
-                    ? AppColors.primarySlate
-                    : AppColors.hairlineBorder,
+                    ? palette.primaryBrandFill
+                    : palette.hairlineBorder,
                 width: AppDimensions.borderWidth,
               ),
             ),
@@ -842,7 +871,7 @@ class _SegmentChip extends StatelessWidget {
               style: AppTypography.label(
                 fontSize: 13,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                color: selected ? AppColors.cardSurface : AppColors.primaryText,
+                color: selected ? palette.onPrimaryBrand : palette.primaryText,
               ),
             ),
           ),
@@ -881,13 +910,15 @@ class _MemberCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.cardSurface,
+        color: palette.cardSurface,
         borderRadius: AppDimensions.borderRadius,
         border: Border.all(
-          color: AppColors.hairlineBorder,
+          color: palette.hairlineBorder,
           width: AppDimensions.borderWidth,
         ),
       ),
@@ -902,7 +933,7 @@ class _MemberCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.subtleSurface,
+                  color: palette.subtleSurface,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -910,7 +941,7 @@ class _MemberCard extends StatelessWidget {
                   style: AppTypography.mono(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.primarySlate,
+                    color: palette.primaryBrandText,
                   ),
                 ),
               ),
@@ -925,16 +956,16 @@ class _MemberCard extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.subtleSurface,
+                    color: palette.subtleSurface,
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AppColors.hairlineBorder),
+                    border: Border.all(color: palette.hairlineBorder),
                   ),
                   child: Text(
                     'CURRENT ADMIN',
                     style: AppTypography.mono(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.secondaryText,
+                      color: palette.secondaryText,
                     ),
                   ),
                 ),
@@ -943,7 +974,10 @@ class _MemberCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             member.fullName,
-            style: AppTypography.heading(fontSize: 17),
+            style: AppTypography.heading(
+              fontSize: 17,
+              color: palette.primaryText,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -951,7 +985,7 @@ class _MemberCard extends StatelessWidget {
             style: AppTypography.mono(
               fontSize: 12,
               fontWeight: FontWeight.w500,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
           const SizedBox(height: 4),
@@ -964,7 +998,7 @@ class _MemberCard extends StatelessWidget {
             style: AppTypography.mono(
               fontSize: 11,
               fontWeight: FontWeight.w500,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
           if (member.status == MembershipStatus.deleted &&
@@ -975,14 +1009,14 @@ class _MemberCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.subtleSurface,
+                color: palette.subtleSurface,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 'User request reason: ${member.deletionRequestReason}',
                 style: AppTypography.body(
                   fontSize: 12,
-                  color: AppColors.secondaryText,
+                  color: palette.secondaryText,
                 ),
               ),
             ),
@@ -994,14 +1028,14 @@ class _MemberCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.brokenFill,
+                color: palette.brokenFill,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 'Reason: ${member.statusReason}',
                 style: AppTypography.body(
                   fontSize: 12,
-                  color: AppColors.brokenText,
+                  color: palette.brokenText,
                 ),
               ),
             ),
@@ -1015,7 +1049,7 @@ class _MemberCard extends StatelessWidget {
               style: AppTypography.mono(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: AppColors.secondaryText,
+                color: palette.secondaryText,
               ),
             )
           else
@@ -1044,9 +1078,9 @@ class _MemberCard extends StatelessWidget {
                     onPressed: isMutating ? null : onReject,
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(110, AppDimensions.minIconTarget),
-                      foregroundColor: AppColors.brokenText,
+                      foregroundColor: palette.brokenText,
                       side: BorderSide(
-                        color: AppColors.brokenText.withValues(alpha: 0.35),
+                        color: palette.brokenText.withValues(alpha: 0.35),
                       ),
                     ),
                     icon: const Icon(Icons.close, size: 18),
@@ -1066,9 +1100,9 @@ class _MemberCard extends StatelessWidget {
                     onPressed: isMutating ? null : onSuspend,
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(120, AppDimensions.minIconTarget),
-                      foregroundColor: AppColors.brokenText,
+                      foregroundColor: palette.brokenText,
                       side: BorderSide(
-                        color: AppColors.brokenText.withValues(alpha: 0.35),
+                        color: palette.brokenText.withValues(alpha: 0.35),
                       ),
                     ),
                     icon: const Icon(Icons.block, size: 18),
@@ -1109,13 +1143,15 @@ class _AccountDeletionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.cardSurface,
+        color: palette.cardSurface,
         borderRadius: AppDimensions.borderRadius,
         border: Border.all(
-          color: AppColors.calibrationOrange.withValues(alpha: 0.45),
+          color: palette.accentOrange.withValues(alpha: 0.45),
           width: AppDimensions.borderWidth,
         ),
       ),
@@ -1130,7 +1166,7 @@ class _AccountDeletionCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.subtleSurface,
+                  color: palette.subtleSurface,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -1138,7 +1174,7 @@ class _AccountDeletionCard extends StatelessWidget {
                   style: AppTypography.mono(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.primarySlate,
+                    color: palette.primaryBrandText,
                   ),
                 ),
               ),
@@ -1147,14 +1183,20 @@ class _AccountDeletionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text(member.fullName, style: AppTypography.heading(fontSize: 17)),
+          Text(
+            member.fullName,
+            style: AppTypography.heading(
+              fontSize: 17,
+              color: palette.primaryText,
+            ),
+          ),
           const SizedBox(height: 4),
           Text(
             member.email,
             style: AppTypography.mono(
               fontSize: 12,
               fontWeight: FontWeight.w500,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
           const SizedBox(height: 4),
@@ -1163,7 +1205,7 @@ class _AccountDeletionCard extends StatelessWidget {
             style: AppTypography.mono(
               fontSize: 11,
               fontWeight: FontWeight.w500,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
           if (member.deletionRequestReason != null &&
@@ -1173,14 +1215,14 @@ class _AccountDeletionCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.accentSoftFill,
+                color: palette.accentSoftFill,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 'Reason: ${member.deletionRequestReason}',
                 style: AppTypography.body(
                   fontSize: 12,
-                  color: AppColors.calibrationOrangeText,
+                  color: palette.accentOrangeText,
                 ),
               ),
             ),
@@ -1204,9 +1246,9 @@ class _AccountDeletionCard extends StatelessWidget {
                 onPressed: isMutating ? null : onApproveDelete,
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(150, AppDimensions.minIconTarget),
-                  foregroundColor: AppColors.brokenText,
+                  foregroundColor: palette.brokenText,
                   side: BorderSide(
-                    color: AppColors.brokenText.withValues(alpha: 0.45),
+                    color: palette.brokenText.withValues(alpha: 0.45),
                   ),
                 ),
                 icon: const Icon(Icons.delete_forever_outlined, size: 18),
@@ -1239,13 +1281,15 @@ class _AssetDeletionRequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.cardSurface,
+        color: palette.cardSurface,
         borderRadius: AppDimensions.borderRadius,
         border: Border.all(
-          color: AppColors.brokenText.withValues(alpha: 0.35),
+          color: palette.brokenText.withValues(alpha: 0.35),
           width: AppDimensions.borderWidth,
         ),
       ),
@@ -1260,7 +1304,7 @@ class _AssetDeletionRequestCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.subtleSurface,
+                  color: palette.subtleSurface,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -1268,7 +1312,7 @@ class _AssetDeletionRequestCard extends StatelessWidget {
                   style: AppTypography.mono(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.primarySlate,
+                    color: palette.primaryBrandText,
                   ),
                 ),
               ),
@@ -1276,10 +1320,10 @@ class _AssetDeletionRequestCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: AppColors.brokenFill,
+                  color: palette.brokenFill,
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
-                    color: AppColors.brokenText.withValues(alpha: 0.25),
+                    color: palette.brokenText.withValues(alpha: 0.25),
                   ),
                 ),
                 child: Text(
@@ -1287,20 +1331,26 @@ class _AssetDeletionRequestCard extends StatelessWidget {
                   style: AppTypography.mono(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.brokenText,
+                    color: palette.brokenText,
                   ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          Text(equipment.name, style: AppTypography.heading(fontSize: 17)),
+          Text(
+            equipment.name,
+            style: AppTypography.heading(
+              fontSize: 17,
+              color: palette.primaryText,
+            ),
+          ),
           const SizedBox(height: 4),
           Text(
             equipment.roomLocation,
             style: AppTypography.body(
               fontSize: 13,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
           const SizedBox(height: 4),
@@ -1310,7 +1360,7 @@ class _AssetDeletionRequestCard extends StatelessWidget {
             style: AppTypography.mono(
               fontSize: 11,
               fontWeight: FontWeight.w500,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
           if (equipment.deletionRequestReason != null &&
@@ -1320,14 +1370,14 @@ class _AssetDeletionRequestCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.brokenFill,
+                color: palette.brokenFill,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 'Description: ${equipment.deletionRequestReason}',
                 style: AppTypography.body(
                   fontSize: 12,
-                  color: AppColors.brokenText,
+                  color: palette.brokenText,
                 ),
               ),
             ),
@@ -1358,7 +1408,8 @@ class _AssetDeletionRequestCard extends StatelessWidget {
               ElevatedButton.icon(
                 onPressed: isMutating ? null : onApprove,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brokenText,
+                  backgroundColor: palette.destructiveFill,
+                  foregroundColor: palette.onDestructiveFill,
                   minimumSize: const Size(150, AppDimensions.minIconTarget),
                 ),
                 icon: const Icon(Icons.delete_outline, size: 18),
@@ -1379,24 +1430,25 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final (Color fill, Color text) = switch (status) {
       MembershipStatus.pending => (
-        AppColors.needsServiceFill,
-        AppColors.needsServiceText,
+        palette.needsServiceFill,
+        palette.needsServiceText,
       ),
       MembershipStatus.pendingDeletion => (
-        AppColors.accentSoftFill,
-        AppColors.calibrationOrangeText,
+        palette.accentSoftFill,
+        palette.accentOrangeText,
       ),
       MembershipStatus.approved => (
-        AppColors.workingFill,
-        AppColors.workingText,
+        palette.workingFill,
+        palette.workingText,
       ),
       MembershipStatus.rejected ||
       MembershipStatus.suspended ||
       MembershipStatus.deleted => (
-        AppColors.brokenFill,
-        AppColors.brokenText,
+        palette.brokenFill,
+        palette.brokenText,
       ),
     };
 
@@ -1453,8 +1505,16 @@ class _ReasonDialogState extends State<_ReasonDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return AlertDialog(
-      title: Text(widget.title, style: AppTypography.heading(fontSize: 18)),
+      title: Text(
+        widget.title,
+        style: AppTypography.heading(
+          fontSize: 18,
+          color: palette.primaryText,
+        ),
+      ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1462,14 +1522,17 @@ class _ReasonDialogState extends State<_ReasonDialog> {
           children: [
             Text(
               widget.description,
-              style: AppTypography.body(color: AppColors.secondaryText),
+              style: AppTypography.body(color: palette.secondaryText),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _controller,
               maxLength: AppConfig.maxStatusReasonLength,
               maxLines: 3,
-              style: AppTypography.body(fontSize: 16),
+              style: AppTypography.body(
+                fontSize: 16,
+                color: palette.primaryText,
+              ),
               decoration: InputDecoration(
                 labelText: widget.labelText,
                 hintText: widget.hintText,
@@ -1487,8 +1550,8 @@ class _ReasonDialogState extends State<_ReasonDialog> {
         TextButton(
           style: TextButton.styleFrom(
             foregroundColor: widget.destructive
-                ? AppColors.brokenText
-                : AppColors.primarySlate,
+                ? palette.brokenText
+                : palette.primaryBrandText,
           ),
           onPressed: () => Navigator.of(
             context,
@@ -1546,8 +1609,16 @@ class _EditMemberDetailsDialogState extends State<_EditMemberDetailsDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return AlertDialog(
-      title: Text(widget.title, style: AppTypography.heading(fontSize: 18)),
+      title: Text(
+        widget.title,
+        style: AppTypography.heading(
+          fontSize: 18,
+          color: palette.primaryText,
+        ),
+      ),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -1559,7 +1630,10 @@ class _EditMemberDetailsDialogState extends State<_EditMemberDetailsDialog> {
                 controller: _nameController,
                 textInputAction: TextInputAction.next,
                 textCapitalization: TextCapitalization.words,
-                style: AppTypography.body(fontSize: 16),
+                style: AppTypography.body(
+                  fontSize: 16,
+                  color: palette.primaryText,
+                ),
                 decoration: const InputDecoration(
                   labelText: 'Full Name',
                   hintText: 'e.g., Ali Rahman',
@@ -1582,6 +1656,7 @@ class _EditMemberDetailsDialogState extends State<_EditMemberDetailsDialog> {
                 style: AppTypography.mono(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
+                  color: palette.primaryText,
                 ),
                 decoration: const InputDecoration(
                   labelText: 'Staff / Admin ID',

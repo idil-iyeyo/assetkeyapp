@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
@@ -22,6 +23,8 @@ class LocalCacheStore {
 
   final SharedPreferences? _prefs;
   final Map<String, String> _memory;
+
+  static const String _themeModeKey = 'ak_v1_theme_mode';
 
   String _userKey(String uid) => 'ak_v1_user_$uid';
   String _memberKey(String orgId, String uid) => 'ak_v1_member_${orgId}_$uid';
@@ -268,5 +271,56 @@ class LocalCacheStore {
       _outboxKey(orgId, uid),
       jsonEncode(sorted.map((item) => item.toJson()).toList()),
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Theme Preference (persisted per device across sign-outs)
+  // ---------------------------------------------------------------------------
+
+  ThemeMode readThemeMode() {
+    final raw = _readRaw(_themeModeKey)?.trim().toLowerCase();
+    return switch (raw) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+  }
+
+  Future<void> saveThemeMode(ThemeMode mode) async {
+    final value = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    await _writeRaw(_themeModeKey, value);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shared-Device Session & Operational Cache Cleanup
+  // ---------------------------------------------------------------------------
+
+  /// Removes cached PII and org operational snapshots on sign-out or lockout
+  /// while preserving unsynced offline outbox entries and theme preference.
+  Future<void> clearSessionCaches({
+    required String uid,
+    required String orgId,
+  }) async {
+    if (uid.trim().isNotEmpty) {
+      await _removeRaw(_userKey(uid));
+      if (orgId.trim().isNotEmpty) {
+        await _removeRaw(_memberKey(orgId, uid));
+      }
+    }
+    if (orgId.trim().isNotEmpty) {
+      await clearOrgOperationalCaches(orgId);
+    }
+  }
+
+  /// Removes cached equipment inventory and maintenance logs for [orgId].
+  Future<void> clearOrgOperationalCaches(String orgId) async {
+    if (orgId.trim().isEmpty) return;
+    await _removeRaw(_equipmentKey(orgId));
+    await _removeRaw(_equipmentSyncedAtKey(orgId));
+    await _removeRaw(_logsKey(orgId));
   }
 }

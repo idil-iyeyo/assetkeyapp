@@ -15,18 +15,19 @@ class RoleBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final (Color fill, Color text) = switch (role) {
       MemberRole.admin => (
-        AppColors.accentSoftFill,
-        AppColors.calibrationOrangeText,
+        palette.accentSoftFill,
+        palette.accentOrangeText,
       ),
       MemberRole.technician => (
-        AppColors.workingFill,
-        AppColors.workingText,
+        palette.workingFill,
+        palette.workingText,
       ),
       MemberRole.viewer => (
-        AppColors.subtleSurface,
-        AppColors.secondaryText,
+        palette.subtleSurface,
+        palette.secondaryText,
       ),
     };
 
@@ -69,6 +70,8 @@ class ActorAttributionBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return MergeSemantics(
       child: Semantics(
         label: 'Verified ${actor.displayLabel}, role ${actor.role.value}',
@@ -81,14 +84,14 @@ class ActorAttributionBadge extends StatelessWidget {
               Icon(
                 Icons.verified_user_outlined,
                 size: compact ? 13 : 14,
-                color: AppColors.primarySlate,
+                color: palette.primaryBrandText,
               ),
               Text(
                 actor.displayLabel,
                 style: AppTypography.mono(
                   fontSize: compact ? 11 : 12,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primarySlate,
+                  color: palette.primaryBrandText,
                 ),
               ),
               RoleBadge(role: actor.role, compact: true),

@@ -60,6 +60,7 @@ class Equipment {
     this.deletionRequestedByName,
     this.deletionRequestedByStaffId,
     this.deletionRequestReason,
+    this.lastLogId,
     this.isPendingSync = false,
     this.hasSyncConflict = false,
     this.schemaVersion = AppConfig.schemaVersion,
@@ -97,6 +98,7 @@ class Equipment {
   final String? deletionRequestedByName;
   final String? deletionRequestedByStaffId;
   final String? deletionRequestReason;
+  final String? lastLogId;
 
   /// True when a technician has submitted a deletion request awaiting admin review.
   bool get hasPendingDeletionRequest =>
@@ -152,6 +154,7 @@ class Equipment {
     String? deletionRequestedByName,
     String? deletionRequestedByStaffId,
     String? deletionRequestReason,
+    String? lastLogId,
     bool clearDeletionRequest = false,
     bool? isPendingSync,
     bool? hasSyncConflict,
@@ -195,6 +198,7 @@ class Equipment {
       deletionRequestReason: clearDeletionRequest
           ? null
           : (deletionRequestReason ?? this.deletionRequestReason),
+      lastLogId: lastLogId ?? this.lastLogId,
       isPendingSync: isPendingSync ?? this.isPendingSync,
       hasSyncConflict: hasSyncConflict ?? this.hasSyncConflict,
       schemaVersion: schemaVersion ?? this.schemaVersion,
@@ -235,6 +239,7 @@ class Equipment {
         'deletionRequestedByStaffId': deletionRequestedByStaffId,
       if (deletionRequestReason != null)
         'deletionRequestReason': deletionRequestReason,
+      if (lastLogId != null) 'lastLogId': lastLogId,
       'schemaVersion': schemaVersion,
     };
   }
@@ -276,6 +281,7 @@ class Equipment {
         'deletionRequestedByStaffId': deletionRequestedByStaffId,
       if (deletionRequestReason != null)
         'deletionRequestReason': deletionRequestReason,
+      if (lastLogId != null) 'lastLogId': lastLogId,
       'schemaVersion': schemaVersion,
     };
   }
@@ -328,6 +334,7 @@ class Equipment {
       deletionRequestedByName: map['deletionRequestedByName'] as String?,
       deletionRequestedByStaffId: map['deletionRequestedByStaffId'] as String?,
       deletionRequestReason: map['deletionRequestReason'] as String?,
+      lastLogId: map['lastLogId'] as String?,
       schemaVersion:
           (map['schemaVersion'] as num?)?.toInt() ?? AppConfig.schemaVersion,
     );

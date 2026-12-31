@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
 import 'package:assetkeyapp/models/org_member.dart';
@@ -43,19 +44,26 @@ class AuthService {
     bool useLocalFallback = false,
     LocalCacheStore? localCacheStore,
     ConnectivityService? connectivityService,
+    @visibleForTesting bool? allowLocalFallback,
   }) : _firestoreService = firestoreService, // ignore: prefer_initializing_formals
-       _useLocalFallback = useLocalFallback, // ignore: prefer_initializing_formals
+       _allowLocalFallback = allowLocalFallback ?? !kReleaseMode,
+       _useLocalFallback =
+           useLocalFallback && (allowLocalFallback ?? !kReleaseMode),
        _localCacheStore = localCacheStore ?? LocalCacheStore.inMemory(),
        _connectivityService =
            connectivityService ?? ConnectivityService.staticOnline() {
-    _seedDefaultLocalCredentials();
+    if (_useLocalFallback) {
+      _seedDefaultLocalCredentials();
+    }
   }
 
   final FirestoreService _firestoreService;
   final LocalCacheStore _localCacheStore;
   final ConnectivityService _connectivityService;
+  final bool _allowLocalFallback;
   bool _useLocalFallback;
   bool get isLocalFallbackMode => _useLocalFallback;
+  bool get allowLocalFallback => _allowLocalFallback;
 
   final StreamController<AuthSession?> _localAuthController =
       StreamController<AuthSession?>.broadcast();
@@ -65,9 +73,13 @@ class AuthService {
   Completer<void>? _registrationGate;
   Completer<void>? _signInGate;
   int _verificationEmailsSentCount = 0;
+  int _passwordResetEmailsSentCount = 0;
 
   /// Number of verification emails sent in this session (used by sandbox tests).
   int get verificationEmailsSentCount => _verificationEmailsSentCount;
+
+  /// Number of password reset emails sent in this session (used by sandbox tests).
+  int get passwordResetEmailsSentCount => _passwordResetEmailsSentCount;
 
   void _seedDefaultLocalCredentials() {
     const orgId = AppConfig.defaultOrgId;
@@ -145,10 +157,14 @@ class AuthService {
   }
 
   void setLocalFallbackMode(bool enabled) {
-    if (_useLocalFallback == enabled) return;
-    _useLocalFallback = enabled;
-    _firestoreService.setLocalFallbackMode(enabled);
-    if (!enabled) {
+    final effective = enabled && _allowLocalFallback;
+    if (_useLocalFallback == effective) return;
+    _useLocalFallback = effective;
+    _firestoreService.setLocalFallbackMode(effective);
+    if (effective && _localAccounts.isEmpty) {
+      _seedDefaultLocalCredentials();
+    }
+    if (!effective) {
       _currentLocalSession = null;
     }
     _localAuthController.add(_currentLocalSession);
@@ -167,7 +183,7 @@ class AuthService {
   /// Sandbox/test helper restoring a previously authenticated local session
   /// (e.g., to simulate cold-starting the app while already signed in offline).
   void restoreLocalSession(AuthSession? session) {
-    if (!_useLocalFallback) return;
+    if (!_allowLocalFallback || !_useLocalFallback) return;
     _currentLocalSession = session;
     _localAuthController.add(session);
   }
@@ -521,10 +537,36 @@ class AuthService {
     }
   }
 
+  /// Sends a password reset link without revealing whether the email exists.
+  Future<void> sendPasswordResetEmail({required String email}) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.isEmpty || !AppConfig.emailPattern.hasMatch(normalizedEmail)) {
+      throw const AuthException(
+        'AUTH_INPUT: Enter a valid email address.',
+      );
+    }
+
+    if (_useLocalFallback) {
+      _passwordResetEmailsSentCount++;
+      return;
+    }
+
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(
+        email: normalizedEmail,
+      );
+      _passwordResetEmailsSentCount++;
+    } on FirebaseAuthException catch (e) {
+      // Avoid account-enumeration leaks by treating missing users as success.
+      if (e.code == 'user-not-found') return;
+      throw AuthException(_mapFirebaseAuthError(e));
+    }
+  }
+
   /// Sandbox-only helper for testing Stage 1 -> Stage 2 without SMTP mail.
-  /// Strictly a no-op outside local fallback mode.
+  /// Strictly a no-op outside local fallback mode and release builds.
   Future<AuthSession?> simulateSandboxEmailVerification() async {
-    if (!_useLocalFallback) return null;
+    if (!_allowLocalFallback || !_useLocalFallback) return null;
     final current = _currentLocalSession;
     if (current == null) return null;
     final record = _localAccounts[current.email];

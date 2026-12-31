@@ -653,15 +653,25 @@ void main() {
         expect(find.byType(ProfileScreen), findsOneWidget);
         expect(find.text('ADMIN-001'), findsOneWidget);
         expect(find.text('Team & Pending Approvals'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('SDG 9 Infrastructure Alignment'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         expect(find.text('SDG 9 Infrastructure Alignment'), findsOneWidget);
         expect(find.textContaining('TARGET 9.1'), findsOneWidget);
         expect(find.textContaining('TARGET 9.4'), findsOneWidget);
 
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(ProfileScreen), const Offset(0, -300));
-        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sign Out'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.ensureVisible(find.text('Sign Out'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Sign Out'));
         await tester.pumpAndSettle();
         expect(find.text('Sign Out?'), findsOneWidget);
@@ -1220,9 +1230,13 @@ void main() {
           tester.element(find.byType(ProfileScreen)),
         ).clearSnackBars();
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(ProfileScreen), const Offset(0, -400));
-        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sign Out'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.ensureVisible(find.text('Sign Out'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Sign Out'));
         await tester.pumpAndSettle();
         await tester.tap(
@@ -1274,9 +1288,13 @@ void main() {
           tester.element(find.byType(ProfileScreen)),
         ).clearSnackBars();
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(ProfileScreen), const Offset(0, -400));
-        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sign Out'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.ensureVisible(find.text('Sign Out'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Sign Out'));
         await tester.pumpAndSettle();
         await tester.tap(
@@ -1571,6 +1589,8 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Sign Out'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Sign Out'));
         await tester.pumpAndSettle();
         await tester.tap(
@@ -1661,6 +1681,8 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Sign Out'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Sign Out'));
         await tester.pumpAndSettle();
         await tester.tap(
@@ -1836,6 +1858,8 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Sign Out'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Sign Out'));
         await tester.pumpAndSettle();
         await tester.tap(

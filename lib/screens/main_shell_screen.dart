@@ -195,13 +195,15 @@ class _IndustrialNavigationRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       width: 96,
-      decoration: const BoxDecoration(
-        color: AppColors.cardSurface,
+      decoration: BoxDecoration(
+        color: palette.cardSurface,
         border: Border(
           right: BorderSide(
-            color: AppColors.hairlineBorder,
+            color: palette.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
         ),
@@ -212,48 +214,54 @@ class _IndustrialNavigationRail extends StatelessWidget {
           children: [
             const SizedBox(height: 16),
             Semantics(
+              container: true,
               button: true,
               label: 'Scan NFC Tag',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onTapScan,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Material(
-                      color: AppColors.calibrationOrangeFill,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
-                        onTap: onTapScan,
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
+              excludeSemantics: true,
+              onTap: onTapScan,
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  onTap: onTapScan,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
                           width: 52,
                           height: 52,
                           decoration: BoxDecoration(
+                            color: palette.accentOrangeFill,
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                              color: AppColors.hairlineBorder,
+                              color: palette.hairlineBorder,
                               width: AppDimensions.borderWidth,
                             ),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.nfc_sharp,
                             size: 26,
-                            color: AppColors.cardSurface,
+                            color: palette.onAccentOrangeFill,
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Scan',
+                          style: AppTypography.label(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: palette.primaryBrandText,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Scan',
-                      style: AppTypography.label(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primarySlate,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -262,26 +270,26 @@ class _IndustrialNavigationRail extends StatelessWidget {
             const SizedBox(height: 8),
             Expanded(
               child: NavigationRail(
-                backgroundColor: AppColors.cardSurface,
+                backgroundColor: palette.cardSurface,
                 selectedIndex: activeIndex,
                 onDestinationSelected: onSelectTab,
                 labelType: NavigationRailLabelType.all,
-                indicatorColor: AppColors.subtleSurface,
-                selectedIconTheme: const IconThemeData(
-                  color: AppColors.primarySlate,
+                indicatorColor: palette.subtleSurface,
+                selectedIconTheme: IconThemeData(
+                  color: palette.primaryBrandText,
                 ),
-                unselectedIconTheme: const IconThemeData(
-                  color: AppColors.secondaryText,
+                unselectedIconTheme: IconThemeData(
+                  color: palette.secondaryText,
                 ),
                 selectedLabelTextStyle: AppTypography.label(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primarySlate,
+                  color: palette.primaryBrandText,
                 ),
                 unselectedLabelTextStyle: AppTypography.label(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.secondaryText,
+                  color: palette.secondaryText,
                 ),
                 destinations: const [
                   NavigationRailDestination(
@@ -320,6 +328,7 @@ class _IndustrialBottomNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final totalHeight = _protrusion + _barHeight + bottomInset;
 
@@ -336,11 +345,11 @@ class _IndustrialBottomNavBar extends StatelessWidget {
             bottom: 0,
             child: Container(
               padding: EdgeInsets.only(bottom: bottomInset),
-              decoration: const BoxDecoration(
-                color: AppColors.cardSurface,
+              decoration: BoxDecoration(
+                color: palette.cardSurface,
                 border: Border(
                   top: BorderSide(
-                    color: AppColors.hairlineBorder,
+                    color: palette.hairlineBorder,
                     width: AppDimensions.borderWidth,
                   ),
                 ),
@@ -375,55 +384,61 @@ class _IndustrialBottomNavBar extends StatelessWidget {
             top: 0,
             bottom: bottomInset,
             child: Semantics(
+              container: true,
               button: true,
               label: 'Scan NFC Tag',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onTapScan,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        color: AppColors.cardSurface,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: AppColors.hairlineBorder,
-                          width: AppDimensions.borderWidth,
-                        ),
-                      ),
-                      child: Material(
-                        color: AppColors.calibrationOrangeFill,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          onTap: onTapScan,
-                          borderRadius: BorderRadius.circular(12),
-                          child: const SizedBox(
+              excludeSemantics: true,
+              onTap: onTapScan,
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  onTap: onTapScan,
+                  borderRadius: BorderRadius.circular(14),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: palette.cardSurface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: palette.hairlineBorder,
+                              width: AppDimensions.borderWidth,
+                            ),
+                          ),
+                          child: Container(
                             width: 48,
                             height: 48,
+                            decoration: BoxDecoration(
+                              color: palette.accentOrangeFill,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                             child: Icon(
                               Icons.nfc_sharp,
                               size: 24,
-                              color: AppColors.cardSurface,
+                              color: palette.onAccentOrangeFill,
                             ),
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Scan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.label(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: palette.primaryBrandText,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Scan',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.label(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primarySlate,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -451,7 +466,8 @@ class _NavTabButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.primarySlate : AppColors.secondaryText;
+    final palette = context.palette;
+    final color = selected ? palette.primaryBrandText : palette.secondaryText;
 
     return Semantics(
       button: true,

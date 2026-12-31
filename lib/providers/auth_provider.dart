@@ -92,6 +92,7 @@ class AuthProvider extends ChangeNotifier {
   String? get infoMessage => _infoMessage;
 
   bool get isLocalFallbackMode => _authService.isLocalFallbackMode;
+  bool get allowSandboxUi => !kReleaseMode && isLocalFallbackMode;
   bool get firebaseConfigured => _firebaseConfigured;
 
   bool get isSignedIn => _session != null;
@@ -172,7 +173,12 @@ class AuthProvider extends ChangeNotifier {
 
   void _enforceLoginBlockedLogout(OrgMember member) {
     _cancelMemberSubscription();
-    unawaited(_localCacheStore.clearOrgMember(member.orgId, member.uid));
+    unawaited(
+      _localCacheStore.clearSessionCaches(
+        uid: member.uid,
+        orgId: member.orgId,
+      ),
+    );
     _infoMessage = null;
     _errorMessage = member.status == MembershipStatus.pendingDeletion
         ? 'ACCOUNT_SUSPENDED: Your account is suspended pending administrator deletion approval.'
@@ -214,6 +220,14 @@ class AuthProvider extends ChangeNotifier {
               if (member.status.blocksLogin) {
                 _enforceLoginBlockedLogout(member);
                 return;
+              }
+              if (member.status == MembershipStatus.rejected ||
+                  member.status == MembershipStatus.suspended) {
+                unawaited(
+                  _localCacheStore.clearOrgOperationalCaches(
+                    session.activeOrgId,
+                  ),
+                );
               }
               unawaited(_localCacheStore.saveOrgMember(member));
               _currentMembership = member;
@@ -435,9 +449,34 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Sends a password reset email via Firebase Auth (simulated in sandbox).
+  Future<bool> sendPasswordResetEmail(String email) async {
+    final normalized = email.trim().toLowerCase();
+    _isLoading = true;
+    _errorMessage = null;
+    _infoMessage = null;
+    notifyListeners();
+
+    try {
+      await _authService.sendPasswordResetEmail(email: normalized);
+      _infoMessage =
+          'PASSWORD_RESET_SENT: If an account exists for $normalized, a reset link has been sent.';
+      return true;
+    } on AuthException catch (e) {
+      _errorMessage = e.message;
+      return false;
+    } catch (e) {
+      _errorMessage = 'RESET_ERROR: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   /// Sandbox-only helper advancing Stage 1 -> Stage 2 during dev/tests.
   Future<bool> simulateSandboxEmailVerification() async {
-    if (!isLocalFallbackMode) return false;
+    if (!allowSandboxUi) return false;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -488,7 +527,10 @@ class AuthProvider extends ChangeNotifier {
         reason: reason,
       );
       _cancelMemberSubscription();
-      await _localCacheStore.clearOrgMember(session.activeOrgId, session.uid);
+      await _localCacheStore.clearSessionCaches(
+        uid: session.uid,
+        orgId: session.activeOrgId,
+      );
       await _authService.signOut();
       _session = null;
       _currentMembership = null;
@@ -511,7 +553,14 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final session = _session;
       _cancelMemberSubscription();
+      if (session != null) {
+        await _localCacheStore.clearSessionCaches(
+          uid: session.uid,
+          orgId: session.activeOrgId,
+        );
+      }
       await _authService.signOut();
       _session = null;
       _currentMembership = null;

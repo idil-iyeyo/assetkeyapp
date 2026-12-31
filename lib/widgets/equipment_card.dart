@@ -1,5 +1,5 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/widgets/status_badge.dart';
@@ -21,10 +21,11 @@ class EquipmentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = EquipmentStatusStyle.of(equipment.status);
+    final palette = context.palette;
+    final style = EquipmentStatusStyle.of(equipment.status, palette: palette);
 
     return Material(
-      color: AppColors.cardSurface,
+      color: palette.cardSurface,
       borderRadius: AppDimensions.borderRadius,
       child: InkWell(
         onTap: onTap,
@@ -36,8 +37,8 @@ class EquipmentCard extends StatelessWidget {
             borderRadius: AppDimensions.borderRadius,
             border: Border.all(
               color: highlightBorder
-                  ? style.textColor.withValues(alpha: 0.35)
-                  : AppColors.hairlineBorder,
+                  ? style.textColor.withValues(alpha: 0.38)
+                  : palette.hairlineBorder,
               width: AppDimensions.borderWidth,
             ),
           ),
@@ -55,7 +56,7 @@ class EquipmentCard extends StatelessWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.subtleSurface,
+                        color: palette.subtleSurface,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
@@ -65,7 +66,7 @@ class EquipmentCard extends StatelessWidget {
                         style: AppTypography.mono(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.primarySlate,
+                          color: palette.primaryBrandText,
                         ),
                       ),
                     ),
@@ -78,10 +79,10 @@ class EquipmentCard extends StatelessWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.subtleSurface,
+                        color: palette.subtleSurface,
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: AppColors.hairlineBorder,
+                          color: palette.hairlineBorder,
                           width: AppDimensions.borderWidth,
                         ),
                       ),
@@ -90,7 +91,7 @@ class EquipmentCard extends StatelessWidget {
                         style: AppTypography.mono(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.secondaryText,
+                          color: palette.secondaryText,
                         ),
                       ),
                     )
@@ -106,10 +107,10 @@ class EquipmentCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.brokenFill,
+                    color: palette.brokenFill,
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
-                      color: AppColors.brokenText.withValues(alpha: 0.35),
+                      color: palette.brokenText.withValues(alpha: 0.35),
                     ),
                   ),
                   child: Text(
@@ -117,7 +118,7 @@ class EquipmentCard extends StatelessWidget {
                     style: AppTypography.mono(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.brokenText,
+                      color: palette.brokenText,
                     ),
                   ),
                 ),
@@ -131,14 +132,14 @@ class EquipmentCard extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: equipment.hasSyncConflict
-                        ? AppColors.brokenFill
-                        : AppColors.accentSoftFill,
+                        ? palette.brokenFill
+                        : palette.accentSoftFill,
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
                       color: (equipment.hasSyncConflict
-                              ? AppColors.brokenText
-                              : AppColors.calibrationOrange)
-                          .withValues(alpha: 0.3),
+                              ? palette.brokenText
+                              : palette.accentOrange)
+                          .withValues(alpha: 0.32),
                     ),
                   ),
                   child: Text(
@@ -149,8 +150,8 @@ class EquipmentCard extends StatelessWidget {
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       color: equipment.hasSyncConflict
-                          ? AppColors.brokenText
-                          : AppColors.calibrationOrangeText,
+                          ? palette.brokenText
+                          : palette.accentOrangeText,
                     ),
                   ),
                 ),
@@ -165,26 +166,26 @@ class EquipmentCard extends StatelessWidget {
                       style: AppTypography.heading(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.primaryText,
+                        color: palette.primaryText,
                         letterSpacing: -0.2,
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Icon(
+                  Icon(
                     Icons.chevron_right,
                     size: 20,
-                    color: AppColors.secondaryText,
+                    color: palette.secondaryText,
                   ),
                 ],
               ),
               const SizedBox(height: 6),
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.location_on_outlined,
                     size: 15,
-                    color: AppColors.secondaryText,
+                    color: palette.secondaryText,
                   ),
                   const SizedBox(width: 5),
                   Expanded(
@@ -195,7 +196,7 @@ class EquipmentCard extends StatelessWidget {
                       style: AppTypography.body(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.secondaryText,
+                        color: palette.secondaryText,
                       ),
                     ),
                   ),
@@ -204,10 +205,10 @@ class EquipmentCard extends StatelessWidget {
               const SizedBox(height: 4),
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.schedule,
                     size: 14,
-                    color: AppColors.secondaryText,
+                    color: palette.secondaryText,
                   ),
                   const SizedBox(width: 5),
                   Expanded(
@@ -218,7 +219,7 @@ class EquipmentCard extends StatelessWidget {
                       style: AppTypography.mono(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.secondaryText,
+                        color: palette.secondaryText,
                         letterSpacing: 0.2,
                       ),
                     ),

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
+import 'package:assetkeyapp/widgets/theme_mode_selector.dart';
 
 /// 2-Stage Verified-Worker Gate Screen displaying:
 /// - Stage 1: Mandatory Email Verification (`emailUnverified`)
@@ -30,7 +31,7 @@ class AccountGateScreen extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          auth.isLocalFallbackMode
+          auth.allowSandboxUi
               ? 'SANDBOX // Verification email step is simulated locally.'
               : 'Verification link sent to ${auth.currentUser?.email ?? 'your email'}.',
         ),
@@ -44,13 +45,16 @@ class AccountGateScreen extends StatelessWidget {
     if (!context.mounted || !ok) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('SANDBOX // Email marked verified. Awaiting Admin approval.'),
+        content: Text(
+          'SANDBOX // Email marked verified. Awaiting Admin approval.',
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final auth = context.watch<AuthProvider>();
     final gate = auth.gateState;
     final user = auth.currentUser;
@@ -66,32 +70,32 @@ class AccountGateScreen extends StatelessWidget {
     ) = switch (gate) {
       AuthGateState.emailUnverified => (
         'STAGE 1 OF 2 · EMAIL REQUIRED',
-        AppColors.needsServiceFill,
-        AppColors.needsServiceText,
+        palette.needsServiceFill,
+        palette.needsServiceText,
         'Verify Your Email Address',
         'Open the verification link sent to your email before your account can enter the Admin approval queue.',
         Icons.mark_email_unread_outlined,
       ),
       AuthGateState.pendingApproval => (
         'STAGE 2 OF 2 · ADMIN REVIEW',
-        AppColors.accentSoftFill,
-        AppColors.calibrationOrangeText,
+        palette.accentSoftFill,
+        palette.accentOrangeText,
         'Awaiting Admin Approval',
         'Your email is verified. An organization administrator must approve your account before facility data unlocks.',
         Icons.hourglass_top_rounded,
       ),
       AuthGateState.rejected => (
         'ACCESS DENIED',
-        AppColors.brokenFill,
-        AppColors.brokenText,
+        palette.brokenFill,
+        palette.brokenText,
         'Registration Not Approved',
         'An administrator declined this access request. Contact your facility supervisor if you believe this is an error.',
         Icons.block_outlined,
       ),
       _ => (
         'ACCESS SUSPENDED',
-        AppColors.brokenFill,
-        AppColors.brokenText,
+        palette.brokenFill,
+        palette.brokenText,
         'Account Access Revoked',
         'Your access to facility logs has been suspended by an administrator. Contact your supervisor for assistance.',
         Icons.gpp_bad_outlined,
@@ -99,10 +103,11 @@ class AccountGateScreen extends StatelessWidget {
     };
 
     return Scaffold(
-      backgroundColor: AppColors.appBackground,
+      backgroundColor: palette.appBackground,
       appBar: AppBar(
         title: const Text('Account Verification'),
         automaticallyImplyLeading: false,
+        actions: const [ThemeModeIconButton()],
       ),
       body: SafeArea(
         child: Center(
@@ -116,7 +121,7 @@ class AccountGateScreen extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: AppColors.cardSurface,
+                      color: palette.cardSurface,
                       borderRadius: AppDimensions.borderRadius,
                       border: Border.all(
                         color: badgeText.withValues(alpha: 0.3),
@@ -165,14 +170,17 @@ class AccountGateScreen extends StatelessWidget {
                           header: true,
                           child: Text(
                             title,
-                            style: AppTypography.heading(fontSize: 22),
+                            style: AppTypography.heading(
+                              fontSize: 22,
+                              color: palette.primaryText,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 8),
                         Text(
                           subtitle,
                           style: AppTypography.body(
-                            color: AppColors.secondaryText,
+                            color: palette.secondaryText,
                           ),
                         ),
                         if (member?.statusReason != null &&
@@ -184,10 +192,10 @@ class AccountGateScreen extends StatelessWidget {
                             width: double.infinity,
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: AppColors.brokenFill,
+                              color: palette.brokenFill,
                               borderRadius: AppDimensions.borderRadius,
                               border: Border.all(
-                                color: AppColors.brokenText.withValues(
+                                color: palette.brokenText.withValues(
                                   alpha: 0.25,
                                 ),
                               ),
@@ -200,7 +208,7 @@ class AccountGateScreen extends StatelessWidget {
                                   style: AppTypography.mono(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
-                                    color: AppColors.brokenText,
+                                    color: palette.brokenText,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
@@ -208,7 +216,7 @@ class AccountGateScreen extends StatelessWidget {
                                   member.statusReason!,
                                   style: AppTypography.body(
                                     fontSize: 13,
-                                    color: AppColors.brokenText,
+                                    color: palette.brokenText,
                                   ),
                                 ),
                               ],
@@ -219,14 +227,13 @@ class AccountGateScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  // 2-Stage Verification Checklist
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: AppColors.subtleSurface,
+                      color: palette.subtleSurface,
                       borderRadius: AppDimensions.borderRadius,
                       border: Border.all(
-                        color: AppColors.hairlineBorder,
+                        color: palette.hairlineBorder,
                         width: AppDimensions.borderWidth,
                       ),
                     ),
@@ -237,7 +244,9 @@ class AccountGateScreen extends StatelessWidget {
                           header: true,
                           child: Text(
                             'SECURITY CHECKLIST',
-                            style: AppTypography.sectionHeader(),
+                            style: AppTypography.sectionHeader(
+                              color: palette.secondaryText,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -264,14 +273,13 @@ class AccountGateScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  // Account Snapshot
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: AppColors.cardSurface,
+                      color: palette.cardSurface,
                       borderRadius: AppDimensions.borderRadius,
                       border: Border.all(
-                        color: AppColors.hairlineBorder,
+                        color: palette.hairlineBorder,
                         width: AppDimensions.borderWidth,
                       ),
                     ),
@@ -282,7 +290,9 @@ class AccountGateScreen extends StatelessWidget {
                           header: true,
                           child: Text(
                             'SUBMITTED PROFILE',
-                            style: AppTypography.sectionHeader(),
+                            style: AppTypography.sectionHeader(
+                              color: palette.secondaryText,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -313,10 +323,10 @@ class AccountGateScreen extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: AppColors.brokenFill,
+                          color: palette.brokenFill,
                           borderRadius: AppDimensions.borderRadius,
                           border: Border.all(
-                            color: AppColors.brokenText.withValues(alpha: 0.3),
+                            color: palette.brokenText.withValues(alpha: 0.3),
                           ),
                         ),
                         child: Text(
@@ -324,7 +334,7 @@ class AccountGateScreen extends StatelessWidget {
                           style: AppTypography.mono(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.brokenText,
+                            color: palette.brokenText,
                           ),
                         ),
                       ),
@@ -347,18 +357,16 @@ class AccountGateScreen extends StatelessWidget {
                       icon: const Icon(Icons.send_outlined),
                       label: const Text('Resend Verification Email'),
                     ),
-                    if (auth.isLocalFallbackMode) ...[
+                    if (auth.allowSandboxUi) ...[
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
                         onPressed: auth.isLoading
                             ? null
                             : () => _handleSandboxVerify(context),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.calibrationOrangeFill,
+                          foregroundColor: palette.accentOrangeText,
                           side: BorderSide(
-                            color: AppColors.calibrationOrange.withValues(
-                              alpha: 0.45,
-                            ),
+                            color: palette.accentOrange.withValues(alpha: 0.45),
                           ),
                         ),
                         icon: const Icon(Icons.science_outlined),
@@ -371,18 +379,18 @@ class AccountGateScreen extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.workingFill,
+                        color: palette.workingFill,
                         borderRadius: AppDimensions.borderRadius,
                         border: Border.all(
-                          color: AppColors.workingText.withValues(alpha: 0.25),
+                          color: palette.workingText.withValues(alpha: 0.25),
                         ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.sync,
                             size: 16,
-                            color: AppColors.workingText,
+                            color: palette.workingText,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -390,7 +398,7 @@ class AccountGateScreen extends StatelessWidget {
                               'LIVE STATUS: This screen unlocks automatically once an Admin approves your account.',
                               style: AppTypography.body(
                                 fontSize: 12,
-                                color: AppColors.workingText,
+                                color: palette.workingText,
                               ),
                             ),
                           ),
@@ -402,9 +410,9 @@ class AccountGateScreen extends StatelessWidget {
                   OutlinedButton.icon(
                     onPressed: auth.isLoading ? null : () => auth.signOut(),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.brokenText,
+                      foregroundColor: palette.brokenText,
                       side: BorderSide(
-                        color: AppColors.brokenText.withValues(alpha: 0.35),
+                        color: palette.brokenText.withValues(alpha: 0.35),
                       ),
                     ),
                     icon: const Icon(Icons.logout),
@@ -439,17 +447,18 @@ class _ChecklistRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final (Color bg, Color fg, String stateLabel) = failed
-        ? (AppColors.brokenFill, AppColors.brokenText, 'Failed')
+        ? (palette.brokenFill, palette.brokenText, 'Failed')
         : completed
-        ? (AppColors.workingFill, AppColors.workingText, 'Completed')
+        ? (palette.workingFill, palette.workingText, 'Completed')
         : active
         ? (
-            AppColors.accentSoftFill,
-            AppColors.calibrationOrangeText,
+            palette.accentSoftFill,
+            palette.accentOrangeText,
             'Current step',
           )
-        : (AppColors.cardSurface, AppColors.secondaryText, 'Pending');
+        : (palette.cardSurface, palette.secondaryText, 'Pending');
 
     return MergeSemantics(
       child: Semantics(
@@ -491,8 +500,8 @@ class _ChecklistRow extends StatelessWidget {
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: failed
-                            ? AppColors.brokenText
-                            : AppColors.primaryText,
+                            ? palette.brokenText
+                            : palette.primaryText,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -501,7 +510,7 @@ class _ChecklistRow extends StatelessWidget {
                       style: AppTypography.mono(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.secondaryText,
+                        color: palette.secondaryText,
                       ),
                     ),
                   ],
@@ -528,13 +537,14 @@ class _InfoLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final stackVertically = MediaQuery.textScalerOf(context).scale(1.0) >= 1.3;
     final labelWidget = Text(
       label,
       style: AppTypography.mono(
         fontSize: 11,
         fontWeight: FontWeight.w700,
-        color: AppColors.secondaryText,
+        color: palette.secondaryText,
       ),
     );
     final valueWidget = Text(
@@ -543,12 +553,12 @@ class _InfoLine extends StatelessWidget {
           ? AppTypography.mono(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.primaryText,
+              color: palette.primaryText,
             )
           : AppTypography.label(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: AppColors.primaryText,
+              color: palette.primaryText,
             ),
     );
 

@@ -51,6 +51,249 @@ class EquipmentProvider extends ChangeNotifier {
   List<Equipment> _baseEquipment = <Equipment>[];
   List<MaintenanceLog> _baseActivityLogs = <MaintenanceLog>[];
 
+  // Memoized derived state & dirty flags to avoid 12x merges/sorts per rebuild.
+  bool _inventoryDirty = true;
+  bool _directoryFilterDirty = true;
+  bool _activityDirty = true;
+  bool _activityFilterDirty = true;
+
+  List<Equipment> _cachedMergedEquipment = const <Equipment>[];
+  List<Equipment> _cachedActiveEquipment = const <Equipment>[];
+  List<Equipment> _cachedArchivedEquipment = const <Equipment>[];
+  List<Equipment> _cachedPendingDeletionEquipment = const <Equipment>[];
+  List<Equipment> _cachedRecentAlerts = const <Equipment>[];
+  List<Equipment> _cachedFilteredEquipment = const <Equipment>[];
+  int _cachedWorkingCount = 0;
+  int _cachedNeedsServiceCount = 0;
+  int _cachedBrokenCount = 0;
+
+  List<MaintenanceLog> _cachedMergedActivityLogs = const <MaintenanceLog>[];
+  List<MaintenanceLog> _cachedRecentActivityPreview = const <MaintenanceLog>[];
+  List<ActorSnapshot> _cachedDistinctTechnicians = const <ActorSnapshot>[];
+  List<MaintenanceLog> _cachedFilteredActivityLogs = const <MaintenanceLog>[];
+
+  // Debounced background cache persistence timers.
+  Timer? _equipmentCacheTimer;
+  Timer? _logsCacheTimer;
+  List<Equipment>? _pendingEquipmentCacheItems;
+  DateTime? _pendingEquipmentCacheSyncedAt;
+  String? _pendingEquipmentCacheOrgId;
+  final List<MaintenanceLog> _pendingLogsCacheBuffer = <MaintenanceLog>[];
+  String? _pendingLogsCacheOrgId;
+
+  void _invalidateInventory({bool includeActivity = false}) {
+    _inventoryDirty = true;
+    _directoryFilterDirty = true;
+    if (includeActivity) {
+      _activityDirty = true;
+      _activityFilterDirty = true;
+    }
+  }
+
+  void _ensureInventoryCache() {
+    if (!_inventoryDirty) return;
+    _inventoryDirty = false;
+    final merged = _computeMergedEquipment();
+    _cachedMergedEquipment = List<Equipment>.unmodifiable(merged);
+
+    final active = <Equipment>[];
+    final archived = <Equipment>[];
+    final pendingDeletion = <Equipment>[];
+    final alerts = <Equipment>[];
+    var working = 0;
+    var needsService = 0;
+    var broken = 0;
+
+    for (final item in merged) {
+      if (item.hasPendingDeletionRequest) {
+        pendingDeletion.add(item);
+      }
+      if (item.isArchived) {
+        archived.add(item);
+      } else {
+        active.add(item);
+        switch (item.status) {
+          case EquipmentStatus.working:
+            working++;
+          case EquipmentStatus.needsService:
+            needsService++;
+            alerts.add(item);
+          case EquipmentStatus.broken:
+            broken++;
+            alerts.add(item);
+        }
+      }
+    }
+
+    alerts.sort((a, b) {
+      if (a.status != b.status) {
+        if (a.status == EquipmentStatus.broken) return -1;
+        if (b.status == EquipmentStatus.broken) return 1;
+      }
+      return b.lastInspectedAt.compareTo(a.lastInspectedAt);
+    });
+
+    _cachedActiveEquipment = List<Equipment>.unmodifiable(active);
+    _cachedArchivedEquipment = List<Equipment>.unmodifiable(archived);
+    _cachedPendingDeletionEquipment = List<Equipment>.unmodifiable(
+      pendingDeletion,
+    );
+    _cachedRecentAlerts = List<Equipment>.unmodifiable(alerts);
+    _cachedWorkingCount = working;
+    _cachedNeedsServiceCount = needsService;
+    _cachedBrokenCount = broken;
+    _directoryFilterDirty = true;
+  }
+
+  void _ensureDirectoryFilterCache() {
+    _ensureInventoryCache();
+    if (!_directoryFilterDirty) return;
+    _directoryFilterDirty = false;
+
+    final query = _searchQuery.trim().toLowerCase();
+    final source = _showArchived
+        ? _cachedArchivedEquipment
+        : _cachedActiveEquipment;
+    final filtered = source.where((item) {
+      if (!_showArchived &&
+          _statusFilter != null &&
+          item.status != _statusFilter) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      return item.assetId.toLowerCase().contains(query) ||
+          item.name.toLowerCase().contains(query) ||
+          item.roomLocation.toLowerCase().contains(query) ||
+          item.updatedByName.toLowerCase().contains(query) ||
+          item.updatedByStaffId.toLowerCase().contains(query);
+    }).toList();
+    _cachedFilteredEquipment = List<Equipment>.unmodifiable(filtered);
+  }
+
+  void _ensureActivityCache() {
+    if (!_activityDirty) return;
+    _activityDirty = false;
+    final merged = _computeMergedActivityLogs();
+    _cachedMergedActivityLogs = List<MaintenanceLog>.unmodifiable(merged);
+    _cachedRecentActivityPreview = merged.length > 5
+        ? List<MaintenanceLog>.unmodifiable(merged.sublist(0, 5))
+        : _cachedMergedActivityLogs;
+
+    final seen = <String, ActorSnapshot>{};
+    for (final log in merged) {
+      final key = log.performedByUid.isNotEmpty
+          ? log.performedByUid
+          : log.performedByStaffId;
+      seen.putIfAbsent(key, () => log.performedBy);
+    }
+    final techList = seen.values.toList()
+      ..sort((a, b) => a.fullName.compareTo(b.fullName));
+    _cachedDistinctTechnicians = List<ActorSnapshot>.unmodifiable(techList);
+    _activityFilterDirty = true;
+  }
+
+  void _ensureActivityFilterCache() {
+    _ensureActivityCache();
+    if (!_activityFilterDirty) return;
+    _activityFilterDirty = false;
+
+    final query = _activitySearchQuery.trim().toLowerCase();
+    final filtered = _cachedMergedActivityLogs.where((log) {
+      if (_activityStatusFilter != null &&
+          log.newStatus != _activityStatusFilter) {
+        return false;
+      }
+      if (_activityTechnicianUidFilter != null &&
+          _activityTechnicianUidFilter!.isNotEmpty) {
+        final logKey = log.performedByUid.isNotEmpty
+            ? log.performedByUid
+            : log.performedByStaffId;
+        if (logKey != _activityTechnicianUidFilter) {
+          return false;
+        }
+      }
+      if (query.isEmpty) return true;
+      return log.assetId.toLowerCase().contains(query) ||
+          log.equipmentName.toLowerCase().contains(query) ||
+          log.performedByName.toLowerCase().contains(query) ||
+          log.performedByStaffId.toLowerCase().contains(query) ||
+          log.note.toLowerCase().contains(query);
+    }).toList();
+    _cachedFilteredActivityLogs = List<MaintenanceLog>.unmodifiable(filtered);
+  }
+
+  void _scheduleEquipmentCacheSave(
+    String orgId,
+    List<Equipment> items,
+    DateTime syncedAt,
+  ) {
+    _pendingEquipmentCacheOrgId = orgId;
+    _pendingEquipmentCacheItems = items;
+    _pendingEquipmentCacheSyncedAt = syncedAt;
+    _equipmentCacheTimer?.cancel();
+    _equipmentCacheTimer = Timer(
+      AppConfig.cachePersistDebounce,
+      _flushEquipmentCacheSave,
+    );
+  }
+
+  void _flushEquipmentCacheSave() {
+    _equipmentCacheTimer?.cancel();
+    _equipmentCacheTimer = null;
+    final orgId = _pendingEquipmentCacheOrgId;
+    final items = _pendingEquipmentCacheItems;
+    final syncedAt = _pendingEquipmentCacheSyncedAt;
+    _pendingEquipmentCacheOrgId = null;
+    _pendingEquipmentCacheItems = null;
+    _pendingEquipmentCacheSyncedAt = null;
+    if (orgId == null || items == null || syncedAt == null) return;
+    unawaited(_localCacheStore.saveEquipmentSnapshot(orgId, items, syncedAt));
+  }
+
+  void _scheduleLogsCacheMerge(String orgId, List<MaintenanceLog> logs) {
+    if (_pendingLogsCacheOrgId != null && _pendingLogsCacheOrgId != orgId) {
+      _pendingLogsCacheBuffer.clear();
+    }
+    _pendingLogsCacheOrgId = orgId;
+    _pendingLogsCacheBuffer.addAll(logs);
+    _logsCacheTimer?.cancel();
+    _logsCacheTimer = Timer(
+      AppConfig.cachePersistDebounce,
+      _flushLogsCacheMerge,
+    );
+  }
+
+  void _flushLogsCacheMerge() {
+    _logsCacheTimer?.cancel();
+    _logsCacheTimer = null;
+    final orgId = _pendingLogsCacheOrgId;
+    if (orgId == null || _pendingLogsCacheBuffer.isEmpty) return;
+    final batch = List<MaintenanceLog>.from(_pendingLogsCacheBuffer);
+    _pendingLogsCacheBuffer.clear();
+    _pendingLogsCacheOrgId = null;
+    unawaited(
+      _localCacheStore.mergeMaintenanceLogs(orgId, batch).then((merged) {
+        if (_activeOrgId != orgId) return;
+        _baseActivityLogs = merged;
+        _activityDirty = true;
+        _activityFilterDirty = true;
+        notifyListeners();
+      }),
+    );
+  }
+
+  void _cancelCacheTimers() {
+    _equipmentCacheTimer?.cancel();
+    _equipmentCacheTimer = null;
+    _logsCacheTimer?.cancel();
+    _logsCacheTimer = null;
+    _pendingEquipmentCacheOrgId = null;
+    _pendingEquipmentCacheItems = null;
+    _pendingEquipmentCacheSyncedAt = null;
+    _pendingLogsCacheOrgId = null;
+    _pendingLogsCacheBuffer.clear();
+  }
+
   void syncDependencies({
     required LocalCacheStore localCacheStore,
     required ConnectivityService connectivityService,
@@ -80,6 +323,9 @@ class EquipmentProvider extends ChangeNotifier {
     ) {
       if (online && _isSubscribed) {
         unawaited(_fetchIncrementalLogsDelta());
+      } else if (!online) {
+        _flushEquipmentCacheSave();
+        _flushLogsCacheMerge();
       }
       notifyListeners();
     });
@@ -90,18 +336,23 @@ class EquipmentProvider extends ChangeNotifier {
   }
 
   void _handleOutboxChanged() {
+    _invalidateInventory(includeActivity: true);
     notifyListeners();
   }
 
   /// Effective equipment list merging the cached/live server snapshot with
   /// optimistic overlays from the local offline outbox.
-  List<Equipment> get allEquipment =>
-      List.unmodifiable(_computeMergedEquipment());
+  List<Equipment> get allEquipment {
+    _ensureInventoryCache();
+    return _cachedMergedEquipment;
+  }
 
   /// Effective facility activity feed merging cached/live logs with pending
   /// offline mutation entries (newest first).
-  List<MaintenanceLog> get allActivityLogs =>
-      List.unmodifiable(_computeMergedActivityLogs());
+  List<MaintenanceLog> get allActivityLogs {
+    _ensureActivityCache();
+    return _cachedMergedActivityLogs;
+  }
 
   List<Equipment> _computeMergedEquipment() {
     final visibleBase = _baseEquipment
@@ -270,6 +521,7 @@ class EquipmentProvider extends ChangeNotifier {
     _baseEquipment = cachedEq.items;
     _lastSyncedAt = cachedEq.lastSyncedAt;
     _baseActivityLogs = cachedLogs.logs;
+    _invalidateInventory(includeActivity: true);
 
     _isLoading = _baseEquipment.isEmpty;
     _isActivityLoading = _baseActivityLogs.isEmpty;
@@ -284,14 +536,13 @@ class EquipmentProvider extends ChangeNotifier {
               return;
             }
             _baseEquipment = items;
+            _invalidateInventory();
             _isLoading = false;
             _errorMessage = null;
             if (isOnline) {
               final now = DateTime.now();
               _lastSyncedAt = now;
-              unawaited(
-                _localCacheStore.saveEquipmentSnapshot(orgId, items, now),
-              );
+              _scheduleEquipmentCacheSave(orgId, items, now);
             }
             notifyListeners();
           },
@@ -321,15 +572,20 @@ class EquipmentProvider extends ChangeNotifier {
               return;
             }
             if (isOnline || _baseActivityLogs.isEmpty) {
-              unawaited(
-                _localCacheStore.mergeMaintenanceLogs(orgId, logs).then((
-                  merged,
-                ) {
-                  if (_activeOrgId != orgId) return;
-                  _baseActivityLogs = merged;
-                  notifyListeners();
-                }),
-              );
+              final byId = <String, MaintenanceLog>{
+                for (final l in _baseActivityLogs) l.logId: l,
+                for (final l in logs) l.logId: l,
+              };
+              final merged = byId.values.toList()
+                ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+              _baseActivityLogs =
+                  merged.length > AppConfig.maxCachedLogsPerOrg
+                  ? merged.sublist(0, AppConfig.maxCachedLogsPerOrg)
+                  : merged;
+              _activityDirty = true;
+              _activityFilterDirty = true;
+              _scheduleLogsCacheMerge(orgId, logs);
+              notifyListeners();
             } else {
               // Merge offline stream updates with hydrated cache instead of overwriting.
               final byId = <String, MaintenanceLog>{
@@ -338,6 +594,8 @@ class EquipmentProvider extends ChangeNotifier {
               };
               _baseActivityLogs = byId.values.toList()
                 ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+              _activityDirty = true;
+              _activityFilterDirty = true;
               notifyListeners();
             }
           },
@@ -369,6 +627,8 @@ class EquipmentProvider extends ChangeNotifier {
       final merged = await _localCacheStore.mergeMaintenanceLogs(orgId, delta);
       if (_activeOrgId != orgId) return;
       _baseActivityLogs = merged;
+      _activityDirty = true;
+      _activityFilterDirty = true;
       notifyListeners();
     } catch (_) {
       // Best-effort incremental catch-up; live stream remains authoritative.
@@ -394,8 +654,10 @@ class EquipmentProvider extends ChangeNotifier {
             _baseEquipment.isNotEmpty ||
             _baseActivityLogs.isNotEmpty)) {
       _cancelSubscriptions();
+      _cancelCacheTimers();
       _baseEquipment = <Equipment>[];
       _baseActivityLogs = <MaintenanceLog>[];
+      _invalidateInventory(includeActivity: true);
       _lastSyncedAt = null;
       _searchQuery = '';
       _statusFilter = null;
@@ -417,47 +679,70 @@ class EquipmentProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Pull-to-refresh action re-probing network reachability, flushing queued
+  /// offline mutations, and fetching incremental log deltas when online.
+  Future<void> refreshAndSync() async {
+    final online = await _connectivityService.checkConnectivityNow();
+    if (online && _isSubscribed) {
+      await _offlineSyncService?.syncPendingQueue();
+      await _fetchIncrementalLogsDelta();
+    }
+    notifyListeners();
+  }
+
   // ---------------------------------------------------------------------------
   // Active vs Archived Partitions & Live KPI Counters (Dashboard)
   // ---------------------------------------------------------------------------
 
-  List<Equipment> get activeEquipment =>
-      allEquipment.where((e) => !e.isArchived).toList();
+  List<Equipment> get activeEquipment {
+    _ensureInventoryCache();
+    return _cachedActiveEquipment;
+  }
 
-  List<Equipment> get archivedEquipment =>
-      allEquipment.where((e) => e.isArchived).toList();
+  List<Equipment> get archivedEquipment {
+    _ensureInventoryCache();
+    return _cachedArchivedEquipment;
+  }
 
-  List<Equipment> get pendingDeletionEquipment =>
-      allEquipment.where((e) => e.hasPendingDeletionRequest).toList();
+  List<Equipment> get pendingDeletionEquipment {
+    _ensureInventoryCache();
+    return _cachedPendingDeletionEquipment;
+  }
 
-  int get totalCount => activeEquipment.length;
+  int get totalCount {
+    _ensureInventoryCache();
+    return _cachedActiveEquipment.length;
+  }
 
-  int get archivedCount => archivedEquipment.length;
+  int get archivedCount {
+    _ensureInventoryCache();
+    return _cachedArchivedEquipment.length;
+  }
 
-  int get pendingDeletionCount => pendingDeletionEquipment.length;
+  int get pendingDeletionCount {
+    _ensureInventoryCache();
+    return _cachedPendingDeletionEquipment.length;
+  }
 
-  int get workingCount => activeEquipment
-      .where((e) => e.status == EquipmentStatus.working)
-      .length;
+  int get workingCount {
+    _ensureInventoryCache();
+    return _cachedWorkingCount;
+  }
 
-  int get needsServiceCount => activeEquipment
-      .where((e) => e.status == EquipmentStatus.needsService)
-      .length;
+  int get needsServiceCount {
+    _ensureInventoryCache();
+    return _cachedNeedsServiceCount;
+  }
 
-  int get brokenCount =>
-      activeEquipment.where((e) => e.status == EquipmentStatus.broken).length;
+  int get brokenCount {
+    _ensureInventoryCache();
+    return _cachedBrokenCount;
+  }
 
   /// Broken items first, then Needs Service, ordered by most recently inspected.
   List<Equipment> get recentAlerts {
-    final alerts = activeEquipment.where((e) => e.status.isAlert).toList();
-    alerts.sort((a, b) {
-      if (a.status != b.status) {
-        if (a.status == EquipmentStatus.broken) return -1;
-        if (b.status == EquipmentStatus.broken) return 1;
-      }
-      return b.lastInspectedAt.compareTo(a.lastInspectedAt);
-    });
-    return alerts;
+    _ensureInventoryCache();
+    return _cachedRecentAlerts;
   }
 
   // ---------------------------------------------------------------------------
@@ -465,66 +750,39 @@ class EquipmentProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   List<MaintenanceLog> get recentActivityPreview {
-    final logs = allActivityLogs;
-    return logs.length > 5
-        ? List.unmodifiable(logs.sublist(0, 5))
-        : List.unmodifiable(logs);
+    _ensureActivityCache();
+    return _cachedRecentActivityPreview;
   }
 
   /// Distinct verified actors present in recent maintenance logs (for filter chips).
   List<ActorSnapshot> get distinctActivityTechnicians {
-    final seen = <String, ActorSnapshot>{};
-    for (final log in allActivityLogs) {
-      final key = log.performedByUid.isNotEmpty
-          ? log.performedByUid
-          : log.performedByStaffId;
-      seen.putIfAbsent(key, () => log.performedBy);
-    }
-    final list = seen.values.toList()
-      ..sort((a, b) => a.fullName.compareTo(b.fullName));
-    return list;
+    _ensureActivityCache();
+    return _cachedDistinctTechnicians;
   }
 
   List<MaintenanceLog> get filteredActivityLogs {
-    final query = _activitySearchQuery.trim().toLowerCase();
-    return allActivityLogs.where((log) {
-      if (_activityStatusFilter != null &&
-          log.newStatus != _activityStatusFilter) {
-        return false;
-      }
-      if (_activityTechnicianUidFilter != null &&
-          _activityTechnicianUidFilter!.isNotEmpty) {
-        final logKey = log.performedByUid.isNotEmpty
-            ? log.performedByUid
-            : log.performedByStaffId;
-        if (logKey != _activityTechnicianUidFilter) {
-          return false;
-        }
-      }
-      if (query.isEmpty) return true;
-      return log.assetId.toLowerCase().contains(query) ||
-          log.equipmentName.toLowerCase().contains(query) ||
-          log.performedByName.toLowerCase().contains(query) ||
-          log.performedByStaffId.toLowerCase().contains(query) ||
-          log.note.toLowerCase().contains(query);
-    }).toList();
+    _ensureActivityFilterCache();
+    return _cachedFilteredActivityLogs;
   }
 
   void setActivitySearchQuery(String value) {
     if (_activitySearchQuery == value) return;
     _activitySearchQuery = value;
+    _activityFilterDirty = true;
     notifyListeners();
   }
 
   void setActivityStatusFilter(EquipmentStatus? status) {
     if (_activityStatusFilter == status) return;
     _activityStatusFilter = status;
+    _activityFilterDirty = true;
     notifyListeners();
   }
 
   void setActivityTechnicianUidFilter(String? uidOrStaffId) {
     if (_activityTechnicianUidFilter == uidOrStaffId) return;
     _activityTechnicianUidFilter = uidOrStaffId;
+    _activityFilterDirty = true;
     notifyListeners();
   }
 
@@ -532,6 +790,7 @@ class EquipmentProvider extends ChangeNotifier {
     _activitySearchQuery = '';
     _activityStatusFilter = null;
     _activityTechnicianUidFilter = null;
+    _activityFilterDirty = true;
     notifyListeners();
   }
 
@@ -540,26 +799,14 @@ class EquipmentProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   List<Equipment> get filteredEquipment {
-    final query = _searchQuery.trim().toLowerCase();
-    final source = _showArchived ? archivedEquipment : activeEquipment;
-    return source.where((item) {
-      if (!_showArchived &&
-          _statusFilter != null &&
-          item.status != _statusFilter) {
-        return false;
-      }
-      if (query.isEmpty) return true;
-      return item.assetId.toLowerCase().contains(query) ||
-          item.name.toLowerCase().contains(query) ||
-          item.roomLocation.toLowerCase().contains(query) ||
-          item.updatedByName.toLowerCase().contains(query) ||
-          item.updatedByStaffId.toLowerCase().contains(query);
-    }).toList();
+    _ensureDirectoryFilterCache();
+    return _cachedFilteredEquipment;
   }
 
   void setSearchQuery(String value) {
     if (_searchQuery == value) return;
     _searchQuery = value;
+    _directoryFilterDirty = true;
     notifyListeners();
   }
 
@@ -567,6 +814,7 @@ class EquipmentProvider extends ChangeNotifier {
     if (!_showArchived && _statusFilter == status) return;
     _showArchived = false;
     _statusFilter = status;
+    _directoryFilterDirty = true;
     notifyListeners();
   }
 
@@ -576,6 +824,7 @@ class EquipmentProvider extends ChangeNotifier {
     if (value) {
       _statusFilter = null;
     }
+    _directoryFilterDirty = true;
     notifyListeners();
   }
 
@@ -583,6 +832,7 @@ class EquipmentProvider extends ChangeNotifier {
     _searchQuery = '';
     _statusFilter = null;
     _showArchived = false;
+    _directoryFilterDirty = true;
     notifyListeners();
   }
 
@@ -597,6 +847,7 @@ class EquipmentProvider extends ChangeNotifier {
   void switchToDirectory({EquipmentStatus? filter}) {
     _showArchived = false;
     _statusFilter = filter;
+    _directoryFilterDirty = true;
     _activeTabIndex = 1;
     notifyListeners();
   }
@@ -605,6 +856,7 @@ class EquipmentProvider extends ChangeNotifier {
   void switchToDirectoryAndFocusSearch({EquipmentStatus? filter}) {
     _showArchived = false;
     _statusFilter = filter;
+    _directoryFilterDirty = true;
     _activeTabIndex = 1;
     _directoryFocusTick++;
     notifyListeners();
@@ -654,8 +906,14 @@ class EquipmentProvider extends ChangeNotifier {
   Stream<Equipment?> watchEquipment(String assetId) =>
       _firestoreService.watchEquipmentById(_activeOrgId, assetId);
 
-  Stream<List<MaintenanceLog>> watchMaintenanceLogs(String assetId) =>
-      _firestoreService.watchMaintenanceLogs(_activeOrgId, assetId);
+  Stream<List<MaintenanceLog>> watchMaintenanceLogs(
+    String assetId, {
+    int limit = AppConfig.perAssetLogsPageSize,
+  }) => _firestoreService.watchMaintenanceLogs(
+    _activeOrgId,
+    assetId,
+    limit: limit,
+  );
 
   // ---------------------------------------------------------------------------
   // Mutations (Atomic WriteBatch with Verified Actor Snapshot)
@@ -914,6 +1172,7 @@ class EquipmentProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _cancelCacheTimers();
     _connectivitySubscription?.cancel();
     _offlineSyncService?.removeListener(_handleOutboxChanged);
     _cancelSubscriptions();

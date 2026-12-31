@@ -16,23 +16,27 @@ class EquipmentStatusStyle {
   final String shortCode;
   final IconData icon;
 
-  static EquipmentStatusStyle of(EquipmentStatus status) {
+  static EquipmentStatusStyle of(
+    EquipmentStatus status, {
+    AppPalette? palette,
+  }) {
+    final p = palette ?? AppPalette.light;
     return switch (status) {
-      EquipmentStatus.working => const EquipmentStatusStyle(
-        textColor: AppColors.workingText,
-        fillColor: AppColors.workingFill,
+      EquipmentStatus.working => EquipmentStatusStyle(
+        textColor: p.workingText,
+        fillColor: p.workingFill,
         shortCode: 'OK',
         icon: Icons.check_box_outlined,
       ),
-      EquipmentStatus.needsService => const EquipmentStatusStyle(
-        textColor: AppColors.needsServiceText,
-        fillColor: AppColors.needsServiceFill,
+      EquipmentStatus.needsService => EquipmentStatusStyle(
+        textColor: p.needsServiceText,
+        fillColor: p.needsServiceFill,
         shortCode: 'SVC',
         icon: Icons.build_outlined,
       ),
-      EquipmentStatus.broken => const EquipmentStatusStyle(
-        textColor: AppColors.brokenText,
-        fillColor: AppColors.brokenFill,
+      EquipmentStatus.broken => EquipmentStatusStyle(
+        textColor: p.brokenText,
+        fillColor: p.brokenFill,
         shortCode: 'FLT',
         icon: Icons.warning_amber_sharp,
       ),
@@ -53,7 +57,7 @@ class StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = EquipmentStatusStyle.of(status);
+    final style = EquipmentStatusStyle.of(status, palette: context.palette);
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -64,7 +68,7 @@ class StatusBadge extends StatelessWidget {
         color: style.fillColor,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: style.textColor.withValues(alpha: 0.22),
+          color: style.textColor.withValues(alpha: 0.25),
           width: AppDimensions.borderWidth,
         ),
       ),

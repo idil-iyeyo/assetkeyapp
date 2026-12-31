@@ -11,8 +11,10 @@ class SplashScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Scaffold(
-      backgroundColor: AppColors.appBackground,
+      backgroundColor: palette.appBackground,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -33,15 +35,17 @@ class SplashScreen extends StatelessWidget {
                             width: 88,
                             height: 88,
                             decoration: BoxDecoration(
-                              color: AppColors.subtleSurface,
+                              color: palette.subtleSurface,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: AppColors.hairlineBorder,
+                                color: palette.hairlineBorder,
                                 width: AppDimensions.borderWidth,
                               ),
                             ),
-                            child: const CustomPaint(
-                              painter: _AssetKeyLogoPainter(),
+                            child: ExcludeSemantics(
+                              child: CustomPaint(
+                                painter: _AssetKeyLogoPainter(palette: palette),
+                              ),
                             ),
                           ),
                         ),
@@ -52,7 +56,7 @@ class SplashScreen extends StatelessWidget {
                           style: AppTypography.heading(
                             fontSize: 30,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.primarySlate,
+                            color: palette.primaryBrandText,
                             letterSpacing: 2.2,
                           ),
                         ),
@@ -63,7 +67,7 @@ class SplashScreen extends StatelessWidget {
                           style: AppTypography.mono(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.secondaryText,
+                            color: palette.secondaryText,
                             letterSpacing: 0.9,
                           ),
                         ),
@@ -73,11 +77,11 @@ class SplashScreen extends StatelessWidget {
                             width: 160,
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(2),
-                              child: const LinearProgressIndicator(
+                              child: LinearProgressIndicator(
                                 minHeight: 2.5,
-                                backgroundColor: AppColors.subtleSurface,
+                                backgroundColor: palette.subtleSurface,
                                 valueColor: AlwaysStoppedAnimation<Color>(
-                                  AppColors.primarySlate,
+                                  palette.primaryBrandText,
                                 ),
                               ),
                             ),
@@ -90,7 +94,7 @@ class SplashScreen extends StatelessWidget {
                           style: AppTypography.mono(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
-                            color: AppColors.secondaryText,
+                            color: palette.secondaryText,
                           ),
                         ),
                         const SizedBox(height: 24),
@@ -103,7 +107,7 @@ class SplashScreen extends StatelessWidget {
                             style: AppTypography.mono(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.secondaryText,
+                              color: palette.secondaryText,
                             ),
                           ),
                         ),
@@ -122,19 +126,21 @@ class SplashScreen extends StatelessWidget {
 
 /// Geometric machined key + 3 concentric NFC wave arcs drawn with crisp vector strokes.
 class _AssetKeyLogoPainter extends CustomPainter {
-  const _AssetKeyLogoPainter();
+  const _AssetKeyLogoPainter({required this.palette});
+
+  final AppPalette palette;
 
   @override
   void paint(Canvas canvas, Size size) {
     final slateStroke = Paint()
-      ..color = AppColors.primarySlate
+      ..color = palette.primaryBrandText
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3.0
       ..strokeCap = StrokeCap.square
       ..strokeJoin = StrokeJoin.miter;
 
     final orangeStroke = Paint()
-      ..color = AppColors.calibrationOrange
+      ..color = palette.accentOrange
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.butt;
@@ -188,5 +194,6 @@ class _AssetKeyLogoPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _AssetKeyLogoPainter oldDelegate) =>
+      oldDelegate.palette != palette;
 }

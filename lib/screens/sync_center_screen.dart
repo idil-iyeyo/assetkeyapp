@@ -1,5 +1,5 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/config/app_config.dart';
@@ -26,16 +26,20 @@ class SyncCenterScreen extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
+        final palette = dialogContext.palette;
         return AlertDialog(
           title: Text(
             'Discard Offline Entry?',
-            style: AppTypography.heading(fontSize: 18),
+            style: AppTypography.heading(
+              fontSize: 18,
+              color: palette.primaryText,
+            ),
           ),
           content: Text(
             isCreate
                 ? 'This will remove the unsynced draft for ${item.assetId} (and any follow-up offline inspections tied only to it) from this device.'
                 : 'This will permanently remove your unsynced inspection for ${item.assetId} from this device.',
-            style: AppTypography.body(color: AppColors.secondaryText),
+            style: AppTypography.body(color: palette.secondaryText),
           ),
           actions: [
             TextButton(
@@ -45,7 +49,7 @@ class SyncCenterScreen extends StatelessWidget {
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               style: TextButton.styleFrom(
-                foregroundColor: AppColors.brokenText,
+                foregroundColor: palette.brokenText,
               ),
               child: const Text('Discard'),
             ),
@@ -80,11 +84,16 @@ class SyncCenterScreen extends StatelessWidget {
       );
       return;
     }
+    final palette = context.palette;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: AppColors.brokenText,
+        backgroundColor: palette.destructiveFill,
         content: Text(
           'SYNC FAILED: ${outcome.errorMessage ?? 'Unable to apply update.'}',
+          style: AppTypography.body(
+            fontSize: 13,
+            color: palette.onDestructiveFill,
+          ),
         ),
       ),
     );
@@ -108,11 +117,16 @@ class SyncCenterScreen extends StatelessWidget {
       );
       return;
     }
+    final palette = context.palette;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: AppColors.brokenText,
+        backgroundColor: palette.destructiveFill,
         content: Text(
           'SYNC FAILED: ${outcome.errorMessage ?? 'Unable to save note.'}',
+          style: AppTypography.body(
+            fontSize: 13,
+            color: palette.onDestructiveFill,
+          ),
         ),
       ),
     );
@@ -135,6 +149,7 @@ class SyncCenterScreen extends StatelessWidget {
           newAssetId: newAssetId,
         );
     if (!context.mounted) return;
+    final palette = context.palette;
     if (outcome.synced) {
       final normalized = Equipment.normalizeAssetId(newAssetId);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -142,7 +157,7 @@ class SyncCenterScreen extends StatelessWidget {
           content: Text('REGISTERED AS $normalized // Re-write NFC if tagged'),
           action: SnackBarAction(
             label: 'Write NFC',
-            textColor: AppColors.calibrationOrange,
+            textColor: palette.accentOrangeText,
             onPressed: () {
               showNfcWriteDialog(context, assetId: normalized);
             },
@@ -153,9 +168,13 @@ class SyncCenterScreen extends StatelessWidget {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: AppColors.brokenText,
+        backgroundColor: palette.destructiveFill,
         content: Text(
           outcome.errorMessage ?? 'Could not register under "$newAssetId".',
+          style: AppTypography.body(
+            fontSize: 13,
+            color: palette.onDestructiveFill,
+          ),
         ),
       ),
     );
@@ -168,14 +187,18 @@ class SyncCenterScreen extends StatelessWidget {
     final choice = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
+        final palette = dialogContext.palette;
         return AlertDialog(
           title: Text(
             'Log on Existing ${item.assetId}?',
-            style: AppTypography.heading(fontSize: 18),
+            style: AppTypography.heading(
+              fontSize: 18,
+              color: palette.primaryText,
+            ),
           ),
           content: Text(
             'Instead of creating a duplicate asset, merge your offline entry onto the existing ${item.assetId} record on the server.',
-            style: AppTypography.body(color: AppColors.secondaryText),
+            style: AppTypography.body(color: palette.secondaryText),
           ),
           actions: [
             TextButton(
@@ -215,23 +238,31 @@ class SyncCenterScreen extends StatelessWidget {
       );
       return;
     }
+    final palette = context.palette;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: AppColors.brokenText,
-        content: Text(outcome.errorMessage ?? 'Unable to merge entry.'),
+        backgroundColor: palette.destructiveFill,
+        content: Text(
+          outcome.errorMessage ?? 'Unable to merge entry.',
+          style: AppTypography.body(
+            fontSize: 13,
+            color: palette.onDestructiveFill,
+          ),
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final isOnline = context.select<AuthProvider, bool>((p) => p.isOnline);
     final syncService = context.watch<OfflineSyncService>();
     final conflicts = syncService.conflictItems;
     final pending = syncService.pendingItems;
 
     return Scaffold(
-      backgroundColor: AppColors.appBackground,
+      backgroundColor: palette.appBackground,
       appBar: AppBar(
         title: const Text('Offline Sync & Conflicts'),
       ),
@@ -241,14 +272,13 @@ class SyncCenterScreen extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // Summary card
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: AppColors.cardSurface,
+                  color: palette.cardSurface,
                   borderRadius: AppDimensions.borderRadius,
                   border: Border.all(
-                    color: AppColors.hairlineBorder,
+                    color: palette.hairlineBorder,
                     width: AppDimensions.borderWidth,
                   ),
                 ),
@@ -267,8 +297,8 @@ class SyncCenterScreen extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: isOnline
-                                ? AppColors.workingFill
-                                : AppColors.accentSoftFill,
+                                ? palette.workingFill
+                                : palette.accentSoftFill,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -277,8 +307,8 @@ class SyncCenterScreen extends StatelessWidget {
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: isOnline
-                                  ? AppColors.workingText
-                                  : AppColors.calibrationOrangeText,
+                                  ? palette.workingText
+                                  : palette.accentOrangeText,
                             ),
                           ),
                         ),
@@ -287,7 +317,7 @@ class SyncCenterScreen extends StatelessWidget {
                           style: AppTypography.mono(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.secondaryText,
+                            color: palette.secondaryText,
                           ),
                         ),
                       ],
@@ -303,7 +333,7 @@ class SyncCenterScreen extends StatelessWidget {
                           : 'Changes saved offline stay safely queued on this device and auto-sync when connectivity returns.',
                       style: AppTypography.body(
                         fontSize: 13,
-                        color: AppColors.secondaryText,
+                        color: palette.secondaryText,
                       ),
                     ),
                     if (isOnline && pending.isNotEmpty) ...[
@@ -326,7 +356,7 @@ class SyncCenterScreen extends StatelessWidget {
                 Text(
                   'CONFLICTS REQUIRING REVIEW',
                   style: AppTypography.sectionHeader(
-                    color: AppColors.brokenText,
+                    color: palette.brokenText,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -354,7 +384,9 @@ class SyncCenterScreen extends StatelessWidget {
                 const SizedBox(height: 22),
                 Text(
                   'QUEUED FOR AUTO-SYNC',
-                  style: AppTypography.sectionHeader(),
+                  style: AppTypography.sectionHeader(
+                    color: palette.secondaryText,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 ...pending.map(
@@ -373,10 +405,10 @@ class SyncCenterScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: AppColors.workingFill,
+                    color: palette.workingFill,
                     borderRadius: AppDimensions.borderRadius,
                     border: Border.all(
-                      color: AppColors.workingText.withValues(alpha: 0.25),
+                      color: palette.workingText.withValues(alpha: 0.25),
                     ),
                   ),
                   child: Text(
@@ -385,7 +417,7 @@ class SyncCenterScreen extends StatelessWidget {
                     style: AppTypography.mono(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.workingText,
+                      color: palette.workingText,
                     ),
                   ),
                 ),
@@ -425,6 +457,7 @@ class _ConflictCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final conflict = item.conflict;
     final reason = conflict?.reason ?? OfflineConflictReason.concurrentUpdate;
     final serverEq = conflict?.serverEquipment;
@@ -433,10 +466,10 @@ class _ConflictCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.cardSurface,
+        color: palette.cardSurface,
         borderRadius: AppDimensions.borderRadius,
         border: Border.all(
-          color: AppColors.brokenText.withValues(alpha: 0.35),
+          color: palette.brokenText.withValues(alpha: 0.35),
           width: AppDimensions.borderWidth,
         ),
       ),
@@ -451,7 +484,7 @@ class _ConflictCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.brokenFill,
+                  color: palette.brokenFill,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -459,14 +492,14 @@ class _ConflictCard extends StatelessWidget {
                   style: AppTypography.mono(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.brokenText,
+                    color: palette.brokenText,
                   ),
                 ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.subtleSurface,
+                  color: palette.subtleSurface,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -474,7 +507,7 @@ class _ConflictCard extends StatelessWidget {
                   style: AppTypography.mono(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.primarySlate,
+                    color: palette.primaryBrandText,
                   ),
                 ),
               ),
@@ -486,7 +519,7 @@ class _ConflictCard extends StatelessWidget {
               conflict.message!,
               style: AppTypography.body(
                 fontSize: 13,
-                color: AppColors.primaryText,
+                color: palette.primaryText,
               ),
             ),
           ],
@@ -497,8 +530,8 @@ class _ConflictCard extends StatelessWidget {
                   constraints.maxWidth >= 560 && serverEq != null;
               final offlinePane = _ComparisonPane(
                 title: 'YOUR OFFLINE ENTRY',
-                accentColor: AppColors.calibrationOrangeText,
-                fillColor: AppColors.accentSoftFill,
+                accentColor: palette.accentOrangeText,
+                fillColor: palette.accentSoftFill,
                 status: item.newStatus,
                 timestamp: timestampFormat.format(item.recordedAt),
                 subtitle: item.type == OfflineMutationType.createEquipment
@@ -511,8 +544,8 @@ class _ConflictCard extends StatelessWidget {
               final serverPane = serverEq != null
                   ? _ComparisonPane(
                       title: 'LIVE SERVER RECORD',
-                      accentColor: AppColors.primarySlate,
-                      fillColor: AppColors.subtleSurface,
+                      accentColor: palette.primaryBrandText,
+                      fillColor: palette.subtleSurface,
                       status: serverEq.status,
                       timestamp: timestampFormat.format(
                         serverEq.lastInspectedAt,
@@ -599,7 +632,7 @@ class _ConflictCard extends StatelessWidget {
             child: TextButton(
               onPressed: isSyncing ? null : onDiscard,
               style: TextButton.styleFrom(
-                foregroundColor: AppColors.brokenText,
+                foregroundColor: palette.brokenText,
               ),
               child: const Text('Discard'),
             ),
@@ -631,6 +664,8 @@ class _ComparisonPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -660,20 +695,23 @@ class _ComparisonPane extends StatelessWidget {
             style: AppTypography.mono(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             subtitle,
-            style: AppTypography.label(fontSize: 13),
+            style: AppTypography.label(
+              fontSize: 13,
+              color: palette.primaryText,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
             detail,
             style: AppTypography.body(
               fontSize: 12,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
         ],
@@ -695,13 +733,15 @@ class _PendingQueueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.cardSurface,
+        color: palette.cardSurface,
         borderRadius: AppDimensions.borderRadius,
         border: Border.all(
-          color: AppColors.hairlineBorder,
+          color: palette.hairlineBorder,
           width: AppDimensions.borderWidth,
         ),
       ),
@@ -716,7 +756,7 @@ class _PendingQueueCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppColors.subtleSurface,
+                  color: palette.subtleSurface,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -724,14 +764,14 @@ class _PendingQueueCard extends StatelessWidget {
                   style: AppTypography.mono(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.primarySlate,
+                    color: palette.primaryBrandText,
                   ),
                 ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppColors.accentSoftFill,
+                  color: palette.accentSoftFill,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -739,7 +779,7 @@ class _PendingQueueCard extends StatelessWidget {
                   style: AppTypography.mono(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.calibrationOrangeText,
+                    color: palette.accentOrangeText,
                   ),
                 ),
               ),
@@ -748,7 +788,7 @@ class _PendingQueueCard extends StatelessWidget {
                 style: AppTypography.mono(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.secondaryText,
+                  color: palette.secondaryText,
                 ),
               ),
             ],
@@ -756,19 +796,29 @@ class _PendingQueueCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             item.equipmentName,
-            style: AppTypography.label(fontSize: 14, fontWeight: FontWeight.w700),
+            style: AppTypography.label(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: palette.primaryText,
+            ),
           ),
           const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
-                child: StatusBadge(status: item.newStatus, compact: true),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: StatusBadge(status: item.newStatus, compact: true),
+                ),
               ),
               TextButton(
                 onPressed: onDiscard,
                 style: TextButton.styleFrom(
-                  foregroundColor: AppColors.brokenText,
-                  minimumSize: const Size(48, 36),
+                  foregroundColor: palette.brokenText,
+                  minimumSize: const Size(
+                    AppDimensions.minIconTarget,
+                    AppDimensions.minIconTarget,
+                  ),
                 ),
                 child: const Text('Discard'),
               ),
@@ -780,7 +830,7 @@ class _PendingQueueCard extends StatelessWidget {
               item.note,
               style: AppTypography.body(
                 fontSize: 12,
-                color: AppColors.secondaryText,
+                color: palette.secondaryText,
               ),
             ),
           ],
@@ -823,10 +873,15 @@ class _RenameAssetIdDialogState extends State<_RenameAssetIdDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return AlertDialog(
       title: Text(
         'Change Asset ID',
-        style: AppTypography.heading(fontSize: 18),
+        style: AppTypography.heading(
+          fontSize: 18,
+          color: palette.primaryText,
+        ),
       ),
       content: Form(
         key: _formKey,
@@ -838,7 +893,7 @@ class _RenameAssetIdDialogState extends State<_RenameAssetIdDialog> {
               '"${widget.currentAssetId}" already exists on the server. Enter a new unique Asset ID to register this draft.',
               style: AppTypography.body(
                 fontSize: 13,
-                color: AppColors.secondaryText,
+                color: palette.secondaryText,
               ),
             ),
             const SizedBox(height: 12),
@@ -851,6 +906,7 @@ class _RenameAssetIdDialogState extends State<_RenameAssetIdDialog> {
               style: AppTypography.mono(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
+                color: palette.primaryText,
               ),
               decoration: const InputDecoration(
                 labelText: 'New Asset ID',

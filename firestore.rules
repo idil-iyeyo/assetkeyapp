@@ -35,7 +35,7 @@ rules_version = '2';
 //
 // Collection: organizations/{orgId}/members/{userId}
 // Document ID: Firebase Auth UID
-// Fields (13 required base keys + 5 optional audited-deletion keys — RBAC & approval lifecycle + email PII):
+// Fields (13 required base keys + 6 optional audited-deletion keys — RBAC & approval lifecycle + email PII):
 //   - uid: string (required, == userId, 1..128 chars, immutable)
 //   - orgId: string (required, == orgId, matches orgId pattern, immutable)
 //   - fullName: string (required, 1..100 chars)
@@ -51,13 +51,14 @@ rules_version = '2';
 //   - schemaVersion: int (required, == 1, immutable)
 //   - deletionRequestedAt: timestamp | null (optional; null on create; == request.time on self deletion request)
 //   - deletionRequestReason: string | null (optional; null or 1..300 chars; null on create)
+//   - peerAdminUid: string | null (optional; null or 1..128 chars; null on create; required non-null approved peer admin uid when an admin requests self-deletion)
 //   - deletedAt: timestamp | null (optional; null on create; == request.time on admin approval of deletion)
 //   - deletedByUid: string | null (optional; null or 1..128 chars; null on create; == caller admin uid on approval)
 //   - deletedByName: string | null (optional; null or 1..100 chars; null on create; == caller admin fullName on approval)
 //
 // Collection: organizations/{orgId}/equipment/{assetId}
 // Document ID: assetId matching ^[A-Z0-9._-]{1,64}$
-// Fields (14 required base keys + 12 optional audited-deletion/request keys — non-PII operational records):
+// Fields (14 required base keys + 13 optional audit-proof & audited-deletion/request keys — non-PII operational records):
 //   - assetId: string (required, == assetId, matches ^[A-Z0-9._-]{1,64}$, immutable)
 //   - orgId: string (required, == orgId, matches orgId pattern, immutable)
 //   - name: string (required, 1..120 chars)
@@ -72,6 +73,7 @@ rules_version = '2';
 //   - createdByUid: string (required, == request.auth.uid on create, immutable)
 //   - isArchived: bool (required, false on create; changing requires org admin)
 //   - schemaVersion: int (required, == 1, immutable)
+//   - lastLogId: string | null (optional for legacy read compatibility; 1..128 chars; required on create/update referencing a newly created maintenance_logs/{lastLogId} doc in the same atomic batch)
 //   - isDeleted: bool | null (optional; absent or false on create; true permanently freezes asset on admin delete)
 //   - deletedAt: timestamp | null (optional; absent or null on create; == request.time on admin delete)
 //   - deletedByUid: string | null (optional; null or 1..128 chars; == caller admin uid on admin delete)
@@ -269,6 +271,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/organizations/$(orgId)/equipment/$(assetId);
     }
 
+    function maintenanceLogPath(orgId, logId) {
+      return /databases/$(database)/documents/organizations/$(orgId)/maintenance_logs/$(logId);
+    }
+
     function hasMemberDoc(orgId, uid) {
       return exists(memberPath(orgId, uid));
     }
@@ -324,6 +330,7 @@ service cloud.firestore {
     function hasNoMemberDeletionFields(data) {
       return data.get('deletionRequestedAt', null) == null &&
         data.get('deletionRequestReason', null) == null &&
+        data.get('peerAdminUid', null) == null &&
         hasNoMemberDeletionAuditFields(data);
     }
 
@@ -343,6 +350,41 @@ service cloud.firestore {
         data.get('deletedByName', null) == null &&
         data.get('deletedByStaffId', null) == null &&
         data.get('deletionReason', null) == null;
+    }
+
+    // Atomic batch consistency check verifying a new maintenance log doc is
+    // created alongside every equipment create/update via `lastLogId`.
+    function hasMatchingAuditLogDoc(orgId, assetId, logId) {
+      let logPath = maintenanceLogPath(orgId, logId);
+      return !exists(logPath) &&
+        existsAfter(logPath) &&
+        getAfter(logPath).data.assetId == assetId &&
+        getAfter(logPath).data.performedByUid == request.auth.uid &&
+        getAfter(logPath).data.createdAt == request.time;
+    }
+
+    function hasMatchingAuditLogWrite(orgId, assetId, eqData) {
+      return 'lastLogId' in eqData &&
+        eqData.lastLogId is string &&
+        eqData.lastLogId.size() >= 1 &&
+        eqData.lastLogId.size() <= 128 &&
+        eqData.lastLogId.matches("^[^/]+$") &&
+        eqData.lastLogId != '.' &&
+        eqData.lastLogId != '..' &&
+        hasMatchingAuditLogDoc(orgId, assetId, eqData.lastLogId);
+    }
+
+    // Server-side sole-admin guard verifying a distinct peer admin exists and
+    // remains approved after the write/batch completes.
+    function hasApprovedPeerAdminAfter(orgId, userId, peerAdminUid) {
+      let peerPath = memberPath(orgId, peerAdminUid);
+      return peerAdminUid != userId &&
+        peerAdminUid.matches("^[^/]+$") &&
+        peerAdminUid != '.' &&
+        peerAdminUid != '..' &&
+        hasMemberDoc(orgId, peerAdminUid) &&
+        getAfter(peerPath).data.role == 'admin' &&
+        getAfter(peerPath).data.status == 'approved';
     }
 
     // Atomic batch consistency check verifying equipment doc was updated alongside log.
@@ -440,6 +482,7 @@ service cloud.firestore {
           'schemaVersion',
           'deletionRequestedAt',
           'deletionRequestReason',
+          'peerAdminUid',
           'deletedAt',
           'deletedByUid',
           'deletedByName'
@@ -470,6 +513,7 @@ service cloud.firestore {
         data.schemaVersion is int && data.schemaVersion == 1 &&
         isOptionalTimestamp(data, 'deletionRequestedAt') &&
         isOptionalString(data, 'deletionRequestReason', 1, 300) &&
+        isOptionalString(data, 'peerAdminUid', 1, 128) &&
         isOptionalTimestamp(data, 'deletedAt') &&
         isOptionalString(data, 'deletedByUid', 1, 128) &&
         isOptionalString(data, 'deletedByName', 1, 100);
@@ -507,6 +551,7 @@ service cloud.firestore {
           'createdByUid',
           'isArchived',
           'schemaVersion',
+          'lastLogId',
           'isDeleted',
           'deletedAt',
           'deletedByUid',
@@ -536,6 +581,7 @@ service cloud.firestore {
         data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
         data.isArchived is bool &&
         data.schemaVersion is int && data.schemaVersion == 1 &&
+        isOptionalString(data, 'lastLogId', 1, 128) &&
         isOptionalBool(data, 'isDeleted') &&
         isOptionalTimestamp(data, 'deletedAt') &&
         isOptionalString(data, 'deletedByUid', 1, 128) &&
@@ -633,9 +679,22 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status',
           'deletionRequestedAt',
-          'deletionRequestReason'
+          'deletionRequestReason',
+          'peerAdminUid'
         ]) &&
-        hasNoMemberDeletionAuditFields(request.resource.data);
+        hasNoMemberDeletionAuditFields(request.resource.data) &&
+        (
+          (resource.data.role != 'admin' &&
+            request.resource.data.get('peerAdminUid', null) == null) ||
+          (resource.data.role == 'admin' &&
+            'peerAdminUid' in request.resource.data &&
+            request.resource.data.peerAdminUid is string &&
+            hasApprovedPeerAdminAfter(
+              orgId,
+              userId,
+              request.resource.data.peerAdminUid
+            ))
+        );
     }
 
     // Member Path B: Admin review/management (3 mutually exclusive sub-cases).
@@ -668,7 +727,8 @@ service cloud.firestore {
             request.resource.data.deletedByName == admin.fullName &&
             areImmutableFieldsUnchanged([
               'deletionRequestedAt',
-              'deletionRequestReason'
+              'deletionRequestReason',
+              'peerAdminUid'
             ])) ||
           // Sub-case B2: Decline pending account deletion (restore approved status)
           (resource.data.status == 'pending_deletion' &&
@@ -681,6 +741,7 @@ service cloud.firestore {
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
               'deletionRequestedAt',
               'deletionRequestReason',
+              'peerAdminUid',
               'deletedAt',
               'deletedByUid',
               'deletedByName'
@@ -885,7 +946,8 @@ service cloud.firestore {
           request.resource.data.createdByUid == request.auth.uid &&
           request.resource.data.isArchived == false &&
           hasNoEquipmentSoftDeleteFields(request.resource.data) &&
-          hasNoEquipmentDeletionRequestFields(request.resource.data);
+          hasNoEquipmentDeletionRequestFields(request.resource.data) &&
+          hasMatchingAuditLogWrite(orgId, assetId, request.resource.data);
         allow update: if isApprovedWriter(orgId) &&
           isValidEquipment(request.resource.data, orgId, assetId) &&
           resource.data.get('isDeleted', false) == false &&
@@ -906,7 +968,8 @@ service cloud.firestore {
           (isValidEquipmentNormalUpdate(orgId) ||
             isValidEquipmentDeletionRequest(orgId) ||
             isValidEquipmentDeletionDenial(orgId) ||
-            isValidEquipmentAdminDelete(orgId));
+            isValidEquipmentAdminDelete(orgId)) &&
+          hasMatchingAuditLogWrite(orgId, assetId, request.resource.data);
         allow delete: if false;
       }
 

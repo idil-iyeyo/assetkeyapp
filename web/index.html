@@ -21,8 +21,18 @@
   <meta name="description" content="AssetKey — Facility equipment inspection and maintenance logbook aligned with UN SDG 9.">
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#16212E">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F141A">
   <style>
+    html, body {
+      background-color: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body {
+        background-color: #0F141A;
+      }
+    }
+
     /* Prevent iOS Safari / standalone PWA auto-zoom when focusing inputs < 16px */
     flt-text-editing-host input,
     flt-text-editing-host textarea,
@@ -36,51 +46,6 @@
       font-size: 16px !important;
     }
   </style>
-  <script>
-    (function() {
-      var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      if (!isIOS) return;
-
-      var iosViewportContent =
-        'width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover';
-
-      function enforceIOSViewport() {
-        var meta = document.querySelector('meta[name="viewport"][flt-viewport]') ||
-          document.querySelector('meta[name="viewport"]');
-        if (meta && meta.getAttribute('content') !== iosViewportContent) {
-          meta.setAttribute('content', iosViewportContent);
-        }
-      }
-
-      enforceIOSViewport();
-
-      var observer = new MutationObserver(function() {
-        enforceIOSViewport();
-      });
-
-      observer.observe(document.head, {
-        childList: true,
-        attributes: true,
-        subtree: true,
-        attributeFilter: ['content', 'name', 'flt-viewport'],
-      });
-
-      document.addEventListener('focusout', function() {
-        window.setTimeout(function() {
-          var active = document.activeElement;
-          var isTextInput = active && (
-            active.tagName === 'INPUT' ||
-            active.tagName === 'TEXTAREA' ||
-            active.isContentEditable
-          );
-          if (!isTextInput) {
-            window.scrollTo(0, 0);
-          }
-        }, 150);
-      });
-    })();
-  </script>
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">

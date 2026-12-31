@@ -1,6 +1,6 @@
-import 'package:intl/intl.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/config/app_config.dart';
@@ -15,15 +15,18 @@ import 'package:assetkeyapp/services/offline_sync_service.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/utils/apk_download.dart';
 import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
+import 'package:assetkeyapp/widgets/theme_mode_selector.dart';
 
-/// Screen 10: Verified Worker Profile, Organization RBAC status, Admin Team
-/// Management entry point, Data Sync Mode, and SDG 9 Infrastructure Alignment.
+/// Screen 10: Verified Worker Profile, Appearance / Dark Mode selector,
+/// Organization RBAC status, Admin Team Management entry point, Data Sync Mode,
+/// and SDG 9 Infrastructure Alignment.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   static final DateFormat _syncTimeFormat = DateFormat('yyyy-MM-dd HH:mm');
 
   Future<void> _handleSignOut(BuildContext context) async {
+    final palette = context.palette;
     final auth = context.read<AuthProvider>();
     final syncService = context.read<OfflineSyncService>();
     final unsynced = syncService.totalUnsyncedCount;
@@ -43,13 +46,16 @@ class ProfileScreen extends StatelessWidget {
         return AlertDialog(
           title: Text(
             'Sign Out?',
-            style: AppTypography.heading(fontSize: 18),
+            style: AppTypography.heading(
+              fontSize: 18,
+              color: palette.primaryText,
+            ),
           ),
           content: Text(
             bodyText,
             style: AppTypography.body(
               fontSize: 14,
-              color: AppColors.secondaryText,
+              color: palette.secondaryText,
             ),
           ),
           actions: [
@@ -60,7 +66,7 @@ class ProfileScreen extends StatelessWidget {
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               style: TextButton.styleFrom(
-                foregroundColor: AppColors.brokenText,
+                foregroundColor: palette.brokenText,
               ),
               child: const Text('Sign Out'),
             ),
@@ -71,7 +77,6 @@ class ProfileScreen extends StatelessWidget {
     if (confirmed != true || !context.mounted) return;
 
     await context.read<AuthProvider>().signOut();
-    // AuthGateRouter pops back to root and displays LoginScreen automatically.
   }
 
   Future<void> _handleDeleteAccount(BuildContext context) async {
@@ -86,16 +91,20 @@ class ProfileScreen extends StatelessWidget {
         await showDialog<void>(
           context: context,
           builder: (dialogContext) {
+            final p = dialogContext.palette;
             return AlertDialog(
               title: Text(
                 'Promote Another Admin First',
-                style: AppTypography.heading(fontSize: 18),
+                style: AppTypography.heading(
+                  fontSize: 18,
+                  color: p.primaryText,
+                ),
               ),
               content: Text(
                 'You are the sole active administrator for this organization. Promote another approved member to Admin before requesting deletion so the organization is not locked out.',
                 style: AppTypography.body(
                   fontSize: 14,
-                  color: AppColors.secondaryText,
+                  color: p.secondaryText,
                 ),
               ),
               actions: [
@@ -120,14 +129,20 @@ class ProfileScreen extends StatelessWidget {
     final ok = await auth.requestAccountDeletion(reason: result.reason);
     if (!context.mounted) return;
     if (!ok && auth.errorMessage != null) {
+      final p = context.palette;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text(auth.errorMessage!),
+          backgroundColor: p.destructiveFill,
+          content: Text(
+            auth.errorMessage!,
+            style: AppTypography.body(
+              fontSize: 13,
+              color: p.onDestructiveFill,
+            ),
+          ),
         ),
       );
     }
-    // On success, AuthGateRouter pops to LoginScreen and shows auth.infoMessage.
   }
 
   Future<void> _editAdminProfile(
@@ -166,10 +181,17 @@ class ProfileScreen extends StatelessWidget {
         ),
       );
     } else if (adminMembers.errorMessage != null) {
+      final p = context.palette;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: AppColors.brokenText,
-          content: Text(adminMembers.errorMessage!),
+          backgroundColor: p.destructiveFill,
+          content: Text(
+            adminMembers.errorMessage!,
+            style: AppTypography.body(
+              fontSize: 13,
+              color: p.onDestructiveFill,
+            ),
+          ),
         ),
       );
     }
@@ -177,6 +199,7 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final auth = context.watch<AuthProvider>();
     final syncService = context.watch<OfflineSyncService>();
     final lastSyncedAt = context.select<EquipmentProvider, DateTime?>(
@@ -202,7 +225,7 @@ class ProfileScreen extends StatelessWidget {
         displayName == 'Facility Worker';
 
     return Scaffold(
-      backgroundColor: AppColors.appBackground,
+      backgroundColor: palette.appBackground,
       appBar: AppBar(
         title: const Text('Technician Profile'),
       ),
@@ -215,10 +238,10 @@ class ProfileScreen extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: AppColors.cardSurface,
+                  color: palette.cardSurface,
                   borderRadius: AppDimensions.borderRadius,
                   border: Border.all(
-                    color: AppColors.hairlineBorder,
+                    color: palette.hairlineBorder,
                     width: AppDimensions.borderWidth,
                   ),
                 ),
@@ -236,7 +259,7 @@ class ProfileScreen extends StatelessWidget {
                             vertical: 5,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.subtleSurface,
+                            color: palette.subtleSurface,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -244,7 +267,7 @@ class ProfileScreen extends StatelessWidget {
                             style: AppTypography.mono(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.primarySlate,
+                              color: palette.primaryBrandText,
                             ),
                           ),
                         ),
@@ -255,10 +278,10 @@ class ProfileScreen extends StatelessWidget {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.workingFill,
+                            color: palette.workingFill,
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(
-                              color: AppColors.workingText.withValues(
+                              color: palette.workingText.withValues(
                                 alpha: 0.25,
                               ),
                               width: AppDimensions.borderWidth,
@@ -269,7 +292,7 @@ class ProfileScreen extends StatelessWidget {
                             style: AppTypography.mono(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.workingText,
+                              color: palette.workingText,
                             ),
                           ),
                         ),
@@ -278,7 +301,10 @@ class ProfileScreen extends StatelessWidget {
                     const SizedBox(height: 14),
                     Text(
                       displayName,
-                      style: AppTypography.heading(fontSize: 20),
+                      style: AppTypography.heading(
+                        fontSize: 20,
+                        color: palette.primaryText,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -286,7 +312,7 @@ class ProfileScreen extends StatelessWidget {
                       style: AppTypography.mono(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.secondaryText,
+                        color: palette.secondaryText,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -298,12 +324,13 @@ class ProfileScreen extends StatelessWidget {
                           icon: Icons.business_outlined,
                           label:
                               '${AppConfig.defaultOrgName} · ${auth.activeOrgId}',
+                          color: palette.secondaryText,
                         ),
                         if (auth.isEmailVerified)
-                          const _MetaTag(
+                          _MetaTag(
                             icon: Icons.verified_outlined,
                             label: 'EMAIL VERIFIED',
-                            color: AppColors.workingText,
+                            color: palette.workingText,
                           ),
                       ],
                     ),
@@ -320,10 +347,10 @@ class ProfileScreen extends StatelessWidget {
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: !isOnline
-                            ? AppColors.calibrationOrangeText
+                            ? palette.accentOrangeText
                             : (auth.isLocalFallbackMode
-                                  ? AppColors.secondaryText
-                                  : AppColors.workingText),
+                                  ? palette.secondaryText
+                                  : palette.workingText),
                       ),
                     ),
                     if (auth.isAdmin && member != null) ...[
@@ -340,8 +367,10 @@ class ProfileScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
+              const ThemeModeSegmentedCard(),
+              const SizedBox(height: 14),
               Material(
-                color: AppColors.cardSurface,
+                color: palette.cardSurface,
                 borderRadius: AppDimensions.borderRadius,
                 child: InkWell(
                   borderRadius: AppDimensions.borderRadius,
@@ -358,12 +387,12 @@ class ProfileScreen extends StatelessWidget {
                       borderRadius: AppDimensions.borderRadius,
                       border: Border.all(
                         color: syncService.hasConflicts
-                            ? AppColors.brokenText.withValues(alpha: 0.45)
+                            ? palette.brokenText.withValues(alpha: 0.45)
                             : (syncService.hasPending
-                                  ? AppColors.calibrationOrange.withValues(
+                                  ? palette.accentOrange.withValues(
                                       alpha: 0.45,
                                     )
-                                  : AppColors.hairlineBorder),
+                                  : palette.hairlineBorder),
                         width: AppDimensions.borderWidth,
                       ),
                     ),
@@ -374,10 +403,10 @@ class ProfileScreen extends StatelessWidget {
                           height: 40,
                           decoration: BoxDecoration(
                             color: syncService.hasConflicts
-                                ? AppColors.brokenFill
+                                ? palette.brokenFill
                                 : (syncService.hasPending || !isOnline
-                                      ? AppColors.accentSoftFill
-                                      : AppColors.workingFill),
+                                      ? palette.accentSoftFill
+                                      : palette.workingFill),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
@@ -387,10 +416,10 @@ class ProfileScreen extends StatelessWidget {
                                       ? Icons.cloud_off_outlined
                                       : Icons.cloud_done_outlined),
                             color: syncService.hasConflicts
-                                ? AppColors.brokenText
+                                ? palette.brokenText
                                 : (syncService.hasPending || !isOnline
-                                      ? AppColors.calibrationOrangeText
-                                      : AppColors.workingText),
+                                      ? palette.accentOrangeText
+                                      : palette.workingText),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -403,6 +432,7 @@ class ProfileScreen extends StatelessWidget {
                                 style: AppTypography.label(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
+                                  color: palette.primaryText,
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -417,16 +447,16 @@ class ProfileScreen extends StatelessWidget {
                                 style: AppTypography.body(
                                   fontSize: 12,
                                   color: syncService.hasConflicts
-                                      ? AppColors.brokenText
-                                      : AppColors.secondaryText,
+                                      ? palette.brokenText
+                                      : palette.secondaryText,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const Icon(
+                        Icon(
                           Icons.chevron_right,
-                          color: AppColors.secondaryText,
+                          color: palette.secondaryText,
                         ),
                       ],
                     ),
@@ -438,10 +468,10 @@ class ProfileScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.needsServiceFill,
+                    color: palette.needsServiceFill,
                     borderRadius: AppDimensions.borderRadius,
                     border: Border.all(
-                      color: AppColors.needsServiceText.withValues(alpha: 0.3),
+                      color: palette.needsServiceText.withValues(alpha: 0.3),
                       width: AppDimensions.borderWidth,
                     ),
                   ),
@@ -453,7 +483,7 @@ class ProfileScreen extends StatelessWidget {
                         style: AppTypography.mono(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.needsServiceText,
+                          color: palette.needsServiceText,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -461,7 +491,7 @@ class ProfileScreen extends StatelessWidget {
                         'Your account currently logs updates as "$displayName · $displayStaffId". Update your real name and Staff ID so logs show accurate accountability.',
                         style: AppTypography.body(
                           fontSize: 12,
-                          color: AppColors.primaryText,
+                          color: palette.primaryText,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -479,7 +509,7 @@ class ProfileScreen extends StatelessWidget {
               if (auth.isAdmin) ...[
                 const SizedBox(height: 14),
                 Material(
-                  color: AppColors.cardSurface,
+                  color: palette.cardSurface,
                   borderRadius: AppDimensions.borderRadius,
                   child: InkWell(
                     borderRadius: AppDimensions.borderRadius,
@@ -496,10 +526,8 @@ class ProfileScreen extends StatelessWidget {
                         borderRadius: AppDimensions.borderRadius,
                         border: Border.all(
                           color: pendingCount > 0
-                              ? AppColors.calibrationOrange.withValues(
-                                  alpha: 0.45,
-                                )
-                              : AppColors.hairlineBorder,
+                              ? palette.accentOrange.withValues(alpha: 0.45)
+                              : palette.hairlineBorder,
                           width: AppDimensions.borderWidth,
                         ),
                       ),
@@ -509,12 +537,12 @@ class ProfileScreen extends StatelessWidget {
                             width: 40,
                             height: 40,
                             decoration: BoxDecoration(
-                              color: AppColors.accentSoftFill,
+                              color: palette.accentSoftFill,
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.admin_panel_settings_outlined,
-                              color: AppColors.calibrationOrangeFill,
+                              color: palette.accentOrangeText,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -527,6 +555,7 @@ class ProfileScreen extends StatelessWidget {
                                   style: AppTypography.label(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w700,
+                                    color: palette.primaryText,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -537,16 +566,16 @@ class ProfileScreen extends StatelessWidget {
                                   style: AppTypography.body(
                                     fontSize: 12,
                                     color: pendingCount > 0
-                                        ? AppColors.calibrationOrangeFill
-                                        : AppColors.secondaryText,
+                                        ? palette.accentOrangeText
+                                        : palette.secondaryText,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const Icon(
+                          Icon(
                             Icons.chevron_right,
-                            color: AppColors.secondaryText,
+                            color: palette.secondaryText,
                           ),
                         ],
                       ),
@@ -558,10 +587,10 @@ class ProfileScreen extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: AppColors.cardSurface,
+                  color: palette.cardSurface,
                   borderRadius: AppDimensions.borderRadius,
                   border: Border.all(
-                    color: AppColors.hairlineBorder,
+                    color: palette.hairlineBorder,
                     width: AppDimensions.borderWidth,
                   ),
                 ),
@@ -576,7 +605,7 @@ class ProfileScreen extends StatelessWidget {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.accentSoftFill,
+                            color: palette.accentSoftFill,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -584,7 +613,7 @@ class ProfileScreen extends StatelessWidget {
                             style: AppTypography.mono(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.calibrationOrangeFill,
+                              color: palette.accentOrangeText,
                             ),
                           ),
                         ),
@@ -592,7 +621,10 @@ class ProfileScreen extends StatelessWidget {
                         Expanded(
                           child: Text(
                             'SDG 9 Infrastructure Alignment',
-                            style: AppTypography.heading(fontSize: 17),
+                            style: AppTypography.heading(
+                              fontSize: 17,
+                              color: palette.primaryText,
+                            ),
                           ),
                         ),
                       ],
@@ -620,9 +652,9 @@ class ProfileScreen extends StatelessWidget {
               if (kIsWeb) ...[
                 OutlinedButton.icon(
                   onPressed: downloadAndroidApk,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.android_outlined,
-                    color: AppColors.calibrationOrangeFill,
+                    color: palette.accentOrangeText,
                   ),
                   label: const Text('Download Android NFC App (.apk)'),
                 ),
@@ -631,9 +663,9 @@ class ProfileScreen extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: auth.isLoading ? null : () => _handleSignOut(context),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.brokenText,
+                  foregroundColor: palette.brokenText,
                   side: BorderSide(
-                    color: AppColors.brokenText.withValues(alpha: 0.35),
+                    color: palette.brokenText.withValues(alpha: 0.35),
                     width: AppDimensions.borderWidth,
                   ),
                 ),
@@ -646,9 +678,9 @@ class ProfileScreen extends StatelessWidget {
                     ? null
                     : () => _handleDeleteAccount(context),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.brokenText,
+                  foregroundColor: palette.brokenText,
                   side: BorderSide(
-                    color: AppColors.brokenText.withValues(alpha: 0.5),
+                    color: palette.brokenText.withValues(alpha: 0.5),
                     width: AppDimensions.borderWidth,
                   ),
                 ),
@@ -663,7 +695,7 @@ class ProfileScreen extends StatelessWidget {
                   style: AppTypography.mono(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: AppColors.secondaryText,
+                    color: palette.secondaryText,
                   ),
                 ),
               ],
@@ -695,6 +727,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final description = widget.isAdmin
         ? 'Admins cannot self-delete. Confirming will immediately suspend and sign out your account until another administrator approves or declines the request. If declined, your Admin access will be restored cleanly.'
         : 'Confirming will immediately suspend and sign out your account. You will not be able to log in until an administrator reviews your request. If declined, your access will be restored cleanly; if approved, your account will be permanently deleted while retaining audit history.';
@@ -702,7 +735,10 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
     return AlertDialog(
       title: Text(
         'Request Account Deletion?',
-        style: AppTypography.heading(fontSize: 18),
+        style: AppTypography.heading(
+          fontSize: 18,
+          color: palette.primaryText,
+        ),
       ),
       content: SingleChildScrollView(
         child: Column(
@@ -713,7 +749,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               description,
               style: AppTypography.body(
                 fontSize: 14,
-                color: AppColors.secondaryText,
+                color: palette.secondaryText,
               ),
             ),
             const SizedBox(height: 14),
@@ -740,7 +776,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
             reason: _reasonController.text.trim(),
           )),
           style: TextButton.styleFrom(
-            foregroundColor: AppColors.brokenText,
+            foregroundColor: palette.brokenText,
           ),
           child: const Text('Confirm & Suspend'),
         ),
@@ -753,7 +789,7 @@ class _MetaTag extends StatelessWidget {
   const _MetaTag({
     required this.icon,
     required this.label,
-    this.color = AppColors.secondaryText,
+    required this.color,
   });
 
   final IconData icon;
@@ -795,6 +831,8 @@ class _SdgTargetBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -803,7 +841,7 @@ class _SdgTargetBlock extends StatelessWidget {
           style: AppTypography.label(
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            color: AppColors.primarySlate,
+            color: palette.primaryBrandText,
           ),
         ),
         const SizedBox(height: 4),
@@ -811,7 +849,7 @@ class _SdgTargetBlock extends StatelessWidget {
           description,
           style: AppTypography.body(
             fontSize: 13,
-            color: AppColors.secondaryText,
+            color: palette.secondaryText,
           ),
         ),
       ],

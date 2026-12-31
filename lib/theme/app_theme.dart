@@ -1,53 +1,232 @@
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:material_ui/material_ui.dart';
 
-/// Soft, desaturated 60-30-10 color palette on a pure white canvas (WCAG AA compliant).
-abstract final class AppColors {
-  /// Primary Brand: Soft Deep Slate-Teal (9.5:1 on white)
-  static const Color primarySlate = Color(0xFF2F4858);
+/// Semantic color token set registered as a [ThemeExtension] so every screen,
+/// widget, badge, and [CustomPainter] adapts cleanly between Light and Dark modes
+/// while meeting WCAG 2.1 AA contrast ratios (>= 4.5:1 for normal text).
+@immutable
+class AppPalette extends ThemeExtension<AppPalette> {
+  const AppPalette({
+    required this.appBackground,
+    required this.cardSurface,
+    required this.subtleSurface,
+    required this.hairlineBorder,
+    required this.primaryText,
+    required this.secondaryText,
+    required this.primaryBrandFill,
+    required this.onPrimaryBrand,
+    required this.primaryBrandText,
+    required this.accentOrange,
+    required this.accentOrangeFill,
+    required this.onAccentOrangeFill,
+    required this.accentOrangeText,
+    required this.accentSoftFill,
+    required this.workingText,
+    required this.workingFill,
+    required this.needsServiceText,
+    required this.needsServiceFill,
+    required this.brokenText,
+    required this.brokenFill,
+    required this.destructiveFill,
+    required this.onDestructiveFill,
+  });
 
-  /// Secondary Accent: Soft Muted Terracotta for focus rings, icons, and subtle accents
-  static const Color calibrationOrange = Color(0xFFC2724F);
+  final Color appBackground;
+  final Color cardSurface;
+  final Color subtleSurface;
+  final Color hairlineBorder;
+  final Color primaryText;
+  final Color secondaryText;
+  final Color primaryBrandFill;
+  final Color onPrimaryBrand;
+  final Color primaryBrandText;
+  final Color accentOrange;
+  final Color accentOrangeFill;
+  final Color onAccentOrangeFill;
+  final Color accentOrangeText;
+  final Color accentSoftFill;
+  final Color workingText;
+  final Color workingFill;
+  final Color needsServiceText;
+  final Color needsServiceFill;
+  final Color brokenText;
+  final Color brokenFill;
+  final Color destructiveFill;
+  final Color onDestructiveFill;
 
-  /// Accessible WCAG-AA soft clay/terracotta fill (4.74:1 contrast with white text)
-  static const Color calibrationOrangeFill = Color(0xFFB05C38);
+  /// Soft, desaturated 60-30-10 light palette on a pure white canvas.
+  static const AppPalette light = AppPalette(
+    appBackground: Color(0xFFFFFFFF),
+    cardSurface: Color(0xFFFFFFFF),
+    subtleSurface: Color(0xFFF7F8FA),
+    hairlineBorder: Color(0xFFE5E7EB),
+    primaryText: Color(0xFF1F2937),
+    // Darkened slightly from #6B7280 so contrast on #F7F8FA subtleSurface is 5.39:1.
+    secondaryText: Color(0xFF5B6472),
+    primaryBrandFill: Color(0xFF2F4858),
+    onPrimaryBrand: Color(0xFFFFFFFF),
+    primaryBrandText: Color(0xFF2F4858),
+    accentOrange: Color(0xFFC2724F),
+    accentOrangeFill: Color(0xFFB05C38),
+    onAccentOrangeFill: Color(0xFFFFFFFF),
+    accentOrangeText: Color(0xFF9E4F2E),
+    accentSoftFill: Color(0xFFFAF1EC),
+    workingText: Color(0xFF2E6B4E),
+    workingFill: Color(0xFFEDF7F1),
+    needsServiceText: Color(0xFF8F5B14),
+    needsServiceFill: Color(0xFFFDF6E9),
+    brokenText: Color(0xFFA63A3A),
+    brokenFill: Color(0xFFFDF0F0),
+    destructiveFill: Color(0xFFA63A3A),
+    onDestructiveFill: Color(0xFFFFFFFF),
+  );
 
-  /// Darker terracotta text token for light tinted badges (5.22:1 on `accentSoftFill`)
-  static const Color calibrationOrangeText = Color(0xFF9E4F2E);
+  /// Deep Industrial Slate dark palette with lifted slate-teal & terracotta accents.
+  static const AppPalette dark = AppPalette(
+    appBackground: Color(0xFF0F141A),
+    cardSurface: Color(0xFF161E27),
+    subtleSurface: Color(0xFF1E2834),
+    hairlineBorder: Color(0xFF2D3B4B),
+    primaryText: Color(0xFFE8EEF4),
+    secondaryText: Color(0xFF98A7B8),
+    primaryBrandFill: Color(0xFF38627A),
+    onPrimaryBrand: Color(0xFFF8FAFC),
+    primaryBrandText: Color(0xFF8EC0D8),
+    accentOrange: Color(0xFFDF8B68),
+    accentOrangeFill: Color(0xFFB05C38),
+    onAccentOrangeFill: Color(0xFFFFFFFF),
+    accentOrangeText: Color(0xFFF0A484),
+    accentSoftFill: Color(0xFF2B1E19),
+    workingText: Color(0xFF68D39A),
+    workingFill: Color(0xFF13281E),
+    needsServiceText: Color(0xFFF2BC68),
+    needsServiceFill: Color(0xFF291F11),
+    brokenText: Color(0xFFF68B8B),
+    brokenFill: Color(0xFF2C1619),
+    destructiveFill: Color(0xFFB53D3D),
+    onDestructiveFill: Color(0xFFFFFFFF),
+  );
 
-  /// Whisper-soft warm tint for subtle NFC emblems and accent badges
-  static const Color accentSoftFill = Color(0xFFFAF1EC);
+  @override
+  AppPalette copyWith({
+    Color? appBackground,
+    Color? cardSurface,
+    Color? subtleSurface,
+    Color? hairlineBorder,
+    Color? primaryText,
+    Color? secondaryText,
+    Color? primaryBrandFill,
+    Color? onPrimaryBrand,
+    Color? primaryBrandText,
+    Color? accentOrange,
+    Color? accentOrangeFill,
+    Color? onAccentOrangeFill,
+    Color? accentOrangeText,
+    Color? accentSoftFill,
+    Color? workingText,
+    Color? workingFill,
+    Color? needsServiceText,
+    Color? needsServiceFill,
+    Color? brokenText,
+    Color? brokenFill,
+    Color? destructiveFill,
+    Color? onDestructiveFill,
+  }) {
+    return AppPalette(
+      appBackground: appBackground ?? this.appBackground,
+      cardSurface: cardSurface ?? this.cardSurface,
+      subtleSurface: subtleSurface ?? this.subtleSurface,
+      hairlineBorder: hairlineBorder ?? this.hairlineBorder,
+      primaryText: primaryText ?? this.primaryText,
+      secondaryText: secondaryText ?? this.secondaryText,
+      primaryBrandFill: primaryBrandFill ?? this.primaryBrandFill,
+      onPrimaryBrand: onPrimaryBrand ?? this.onPrimaryBrand,
+      primaryBrandText: primaryBrandText ?? this.primaryBrandText,
+      accentOrange: accentOrange ?? this.accentOrange,
+      accentOrangeFill: accentOrangeFill ?? this.accentOrangeFill,
+      onAccentOrangeFill: onAccentOrangeFill ?? this.onAccentOrangeFill,
+      accentOrangeText: accentOrangeText ?? this.accentOrangeText,
+      accentSoftFill: accentSoftFill ?? this.accentSoftFill,
+      workingText: workingText ?? this.workingText,
+      workingFill: workingFill ?? this.workingFill,
+      needsServiceText: needsServiceText ?? this.needsServiceText,
+      needsServiceFill: needsServiceFill ?? this.needsServiceFill,
+      brokenText: brokenText ?? this.brokenText,
+      brokenFill: brokenFill ?? this.brokenFill,
+      destructiveFill: destructiveFill ?? this.destructiveFill,
+      onDestructiveFill: onDestructiveFill ?? this.onDestructiveFill,
+    );
+  }
 
-  /// App Background: Pure White
-  static const Color appBackground = Color(0xFFFFFFFF);
+  @override
+  AppPalette lerp(ThemeExtension<AppPalette>? other, double t) {
+    if (other is! AppPalette) return this;
+    return AppPalette(
+      appBackground: Color.lerp(appBackground, other.appBackground, t)!,
+      cardSurface: Color.lerp(cardSurface, other.cardSurface, t)!,
+      subtleSurface: Color.lerp(subtleSurface, other.subtleSurface, t)!,
+      hairlineBorder: Color.lerp(hairlineBorder, other.hairlineBorder, t)!,
+      primaryText: Color.lerp(primaryText, other.primaryText, t)!,
+      secondaryText: Color.lerp(secondaryText, other.secondaryText, t)!,
+      primaryBrandFill: Color.lerp(
+        primaryBrandFill,
+        other.primaryBrandFill,
+        t,
+      )!,
+      onPrimaryBrand: Color.lerp(onPrimaryBrand, other.onPrimaryBrand, t)!,
+      primaryBrandText: Color.lerp(
+        primaryBrandText,
+        other.primaryBrandText,
+        t,
+      )!,
+      accentOrange: Color.lerp(accentOrange, other.accentOrange, t)!,
+      accentOrangeFill: Color.lerp(
+        accentOrangeFill,
+        other.accentOrangeFill,
+        t,
+      )!,
+      onAccentOrangeFill: Color.lerp(
+        onAccentOrangeFill,
+        other.onAccentOrangeFill,
+        t,
+      )!,
+      accentOrangeText: Color.lerp(
+        accentOrangeText,
+        other.accentOrangeText,
+        t,
+      )!,
+      accentSoftFill: Color.lerp(accentSoftFill, other.accentSoftFill, t)!,
+      workingText: Color.lerp(workingText, other.workingText, t)!,
+      workingFill: Color.lerp(workingFill, other.workingFill, t)!,
+      needsServiceText: Color.lerp(
+        needsServiceText,
+        other.needsServiceText,
+        t,
+      )!,
+      needsServiceFill: Color.lerp(
+        needsServiceFill,
+        other.needsServiceFill,
+        t,
+      )!,
+      brokenText: Color.lerp(brokenText, other.brokenText, t)!,
+      brokenFill: Color.lerp(brokenFill, other.brokenFill, t)!,
+      destructiveFill: Color.lerp(destructiveFill, other.destructiveFill, t)!,
+      onDestructiveFill: Color.lerp(
+        onDestructiveFill,
+        other.onDestructiveFill,
+        t,
+      )!,
+    );
+  }
+}
 
-  /// Card Surface: Crisp White
-  static const Color cardSurface = Color(0xFFFFFFFF);
+/// Convenience accessors on [BuildContext] for the active [AppPalette] and mode.
+extension AppThemeContext on BuildContext {
+  AppPalette get palette =>
+      Theme.of(this).extension<AppPalette>() ?? AppPalette.light;
 
-  /// Subtle recessed surface: Soft Cloud Off-White (inputs, KPI tiles, segmented tracks)
-  static const Color subtleSurface = Color(0xFFF7F8FA);
-
-  /// Primary Text: Soft Charcoal Ink
-  static const Color primaryText = Color(0xFF1F2937);
-
-  /// Secondary / Muted Text: Calm Cool Gray (WCAG AA on white)
-  static const Color secondaryText = Color(0xFF6B7280);
-
-  /// Hairline Borders & Dividers: Soft neutral hairline
-  static const Color hairlineBorder = Color(0xFFE5E7EB);
-
-  /// Status — Working (Soft Sage Green)
-  static const Color workingText = Color(0xFF2E6B4E);
-  static const Color workingFill = Color(0xFFEDF7F1);
-
-  /// Status — Needs Service (Soft Honey Ochre)
-  static const Color needsServiceText = Color(0xFF8F5B14);
-  static const Color needsServiceFill = Color(0xFFFDF6E9);
-
-  /// Status — Broken (Soft Dusty Rose)
-  static const Color brokenText = Color(0xFFA63A3A);
-  static const Color brokenFill = Color(0xFFFDF0F0);
+  bool get isDarkMode => Theme.of(this).brightness == Brightness.dark;
 }
 
 /// Shared minimalist geometry & spacing constants.
@@ -63,11 +242,12 @@ abstract final class AppDimensions {
 }
 
 /// Typography system pairing IBM Plex Sans (UI/headers) with JetBrains Mono (technical IDs/metrics).
+/// Colors default to `null` so widgets automatically inherit from the active [ThemeData].
 abstract final class AppTypography {
   static TextStyle heading({
     double fontSize = 20,
     FontWeight fontWeight = FontWeight.w700,
-    Color color = AppColors.primaryText,
+    Color? color,
     double letterSpacing = -0.3,
   }) {
     return GoogleFonts.ibmPlexSans(
@@ -82,7 +262,7 @@ abstract final class AppTypography {
   static TextStyle label({
     double fontSize = 14,
     FontWeight fontWeight = FontWeight.w600,
-    Color color = AppColors.primaryText,
+    Color? color,
     double letterSpacing = 0.0,
   }) {
     return GoogleFonts.ibmPlexSans(
@@ -95,7 +275,7 @@ abstract final class AppTypography {
   }
 
   static TextStyle sectionHeader({
-    Color color = AppColors.secondaryText,
+    Color? color,
   }) {
     return GoogleFonts.ibmPlexSans(
       fontSize: 12,
@@ -109,7 +289,7 @@ abstract final class AppTypography {
   static TextStyle body({
     double fontSize = 14,
     FontWeight fontWeight = FontWeight.w400,
-    Color color = AppColors.primaryText,
+    Color? color,
   }) {
     return GoogleFonts.ibmPlexSans(
       fontSize: fontSize,
@@ -122,7 +302,7 @@ abstract final class AppTypography {
   static TextStyle mono({
     double fontSize = 13,
     FontWeight fontWeight = FontWeight.w600,
-    Color color = AppColors.primaryText,
+    Color? color,
     double letterSpacing = 0.4,
   }) {
     return GoogleFonts.jetBrainsMono(
@@ -135,7 +315,7 @@ abstract final class AppTypography {
   }
 
   static TextStyle kpiNumeral({
-    required Color color,
+    Color? color,
     double fontSize = 28,
   }) {
     return GoogleFonts.jetBrainsMono(
@@ -169,7 +349,7 @@ class _MinimalFadePageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-/// Centralized flat, minimalist soft-palette ThemeData on a pure white canvas.
+/// Centralized flat, minimalist Light and Deep Industrial Slate Dark themes.
 abstract final class AppTheme {
   static OutlineInputBorder _inputBorder(
     Color color, {
@@ -181,40 +361,62 @@ abstract final class AppTheme {
     );
   }
 
-  static ThemeData get lightTheme {
-    final baseTextTheme = GoogleFonts.ibmPlexSansTextTheme().apply(
-      bodyColor: AppColors.primaryText,
-      displayColor: AppColors.primaryText,
-    );
+  static ThemeData get lightTheme =>
+      _buildTheme(AppPalette.light, Brightness.light);
+
+  static ThemeData get darkTheme =>
+      _buildTheme(AppPalette.dark, Brightness.dark);
+
+  static ThemeData _buildTheme(AppPalette p, Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final baseTheme = isDark ? ThemeData.dark() : ThemeData.light();
+    final baseTextTheme = GoogleFonts.ibmPlexSansTextTheme(baseTheme.textTheme)
+        .apply(
+          bodyColor: p.primaryText,
+          displayColor: p.primaryText,
+        );
     final textTheme = baseTextTheme.copyWith(
       bodyLarge: (baseTextTheme.bodyLarge ?? AppTypography.body(fontSize: 16))
-          .copyWith(fontSize: 16),
+          .copyWith(fontSize: 16, color: p.primaryText),
     );
 
-    const colorScheme = ColorScheme.light(
-      primary: AppColors.primarySlate,
-      onPrimary: AppColors.cardSurface,
-      secondary: AppColors.calibrationOrange,
-      onSecondary: AppColors.cardSurface,
-      surface: AppColors.cardSurface,
-      onSurface: AppColors.primaryText,
-      error: AppColors.brokenText,
-      onError: AppColors.cardSurface,
-      outline: AppColors.hairlineBorder,
-    );
+    final colorScheme = isDark
+        ? ColorScheme.dark(
+            primary: p.primaryBrandFill,
+            onPrimary: p.onPrimaryBrand,
+            secondary: p.accentOrange,
+            onSecondary: p.onAccentOrangeFill,
+            surface: p.cardSurface,
+            onSurface: p.primaryText,
+            error: p.brokenText,
+            onError: p.cardSurface,
+            outline: p.hairlineBorder,
+          )
+        : ColorScheme.light(
+            primary: p.primaryBrandFill,
+            onPrimary: p.onPrimaryBrand,
+            secondary: p.accentOrange,
+            onSecondary: p.onAccentOrangeFill,
+            surface: p.cardSurface,
+            onSurface: p.primaryText,
+            error: p.brokenText,
+            onError: p.cardSurface,
+            outline: p.hairlineBorder,
+          );
 
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.light,
+      brightness: brightness,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: AppColors.appBackground,
-      canvasColor: AppColors.appBackground,
-      cardColor: AppColors.cardSurface,
-      dividerColor: AppColors.hairlineBorder,
+      extensions: <ThemeExtension<dynamic>>[p],
+      scaffoldBackgroundColor: p.appBackground,
+      canvasColor: p.appBackground,
+      cardColor: p.cardSurface,
+      dividerColor: p.hairlineBorder,
       shadowColor: Colors.transparent,
       splashFactory: NoSplash.splashFactory,
-      highlightColor: AppColors.primarySlate.withValues(alpha: 0.05),
-      hoverColor: AppColors.subtleSurface,
+      highlightColor: p.primaryBrandText.withValues(alpha: 0.08),
+      hoverColor: p.subtleSurface,
       pageTransitionsTheme: PageTransitionsTheme(
         builders: {
           for (final platform in TargetPlatform.values)
@@ -223,9 +425,10 @@ abstract final class AppTheme {
       ),
       textTheme: textTheme,
       appBarTheme: AppBarThemeData(
-        backgroundColor: AppColors.appBackground,
-        foregroundColor: AppColors.primaryText,
-        systemOverlayStyle: SystemUiOverlayStyle.dark,
+        backgroundColor: p.appBackground,
+        foregroundColor: p.primaryText,
+        systemOverlayStyle:
+            isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         elevation: 0,
         scrolledUnderElevation: 0,
         shadowColor: Colors.transparent,
@@ -234,19 +437,19 @@ abstract final class AppTheme {
         titleTextStyle: AppTypography.heading(
           fontSize: 18,
           fontWeight: FontWeight.w600,
-          color: AppColors.primaryText,
+          color: p.primaryText,
           letterSpacing: -0.2,
         ),
-        iconTheme: const IconThemeData(color: AppColors.primaryText, size: 22),
-        shape: const Border(
+        iconTheme: IconThemeData(color: p.primaryText, size: 22),
+        shape: Border(
           bottom: BorderSide(
-            color: AppColors.hairlineBorder,
+            color: p.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
         ),
       ),
-      cardTheme: const CardThemeData(
-        color: AppColors.cardSurface,
+      cardTheme: CardThemeData(
+        color: p.cardSurface,
         elevation: 0,
         shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
@@ -254,61 +457,70 @@ abstract final class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: AppDimensions.borderRadius,
           side: BorderSide(
-            color: AppColors.hairlineBorder,
+            color: p.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
         ),
       ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.hairlineBorder,
+      dividerTheme: DividerThemeData(
+        color: p.hairlineBorder,
         thickness: AppDimensions.borderWidth,
         space: 1,
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
-        fillColor: AppColors.subtleSurface,
+        fillColor: p.subtleSurface,
         isDense: false,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 15,
+        ),
         labelStyle: AppTypography.label(
           fontSize: 14,
           fontWeight: FontWeight.w600,
-          color: AppColors.secondaryText,
+          color: p.secondaryText,
         ),
         floatingLabelStyle: AppTypography.label(
           fontSize: 13,
           fontWeight: FontWeight.w700,
-          color: AppColors.primarySlate,
+          color: p.primaryBrandText,
         ),
         hintStyle: AppTypography.body(
           fontSize: 14,
-          color: AppColors.secondaryText,
+          color: p.secondaryText,
+        ),
+        helperStyle: AppTypography.body(
+          fontSize: 12,
+          color: p.secondaryText,
         ),
         errorStyle: AppTypography.label(
           fontSize: 12,
           fontWeight: FontWeight.w600,
-          color: AppColors.brokenText,
+          color: p.brokenText,
         ),
-        border: _inputBorder(AppColors.hairlineBorder),
-        enabledBorder: _inputBorder(AppColors.hairlineBorder),
+        prefixIconColor: p.secondaryText,
+        suffixIconColor: p.secondaryText,
+        border: _inputBorder(p.hairlineBorder),
+        enabledBorder: _inputBorder(p.hairlineBorder),
         focusedBorder: _inputBorder(
-          AppColors.primarySlate,
+          p.primaryBrandText,
           width: AppDimensions.focusBorderWidth,
         ),
-        errorBorder: _inputBorder(AppColors.brokenText),
+        errorBorder: _inputBorder(p.brokenText),
         focusedErrorBorder: _inputBorder(
-          AppColors.brokenText,
+          p.brokenText,
           width: AppDimensions.focusBorderWidth,
         ),
         disabledBorder: _inputBorder(
-          AppColors.hairlineBorder.withValues(alpha: 0.7),
+          p.hairlineBorder.withValues(alpha: 0.7),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primarySlate,
-          foregroundColor: AppColors.cardSurface,
-          disabledBackgroundColor: AppColors.hairlineBorder,
-          disabledForegroundColor: AppColors.secondaryText,
+          backgroundColor: p.primaryBrandFill,
+          foregroundColor: p.onPrimaryBrand,
+          disabledBackgroundColor: p.hairlineBorder,
+          disabledForegroundColor: p.secondaryText,
           elevation: 0,
           shadowColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -326,14 +538,15 @@ abstract final class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          backgroundColor: AppColors.cardSurface,
-          foregroundColor: AppColors.primaryText,
+          backgroundColor: p.cardSurface,
+          foregroundColor: p.primaryText,
+          disabledForegroundColor: p.secondaryText,
           elevation: 0,
           shadowColor: Colors.transparent,
           minimumSize: const Size(double.infinity, AppDimensions.minTouchTarget),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          side: const BorderSide(
-            color: AppColors.hairlineBorder,
+          side: BorderSide(
+            color: p.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
           shape: const RoundedRectangleBorder(
@@ -348,8 +561,11 @@ abstract final class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.primarySlate,
-          minimumSize: const Size(48, 48),
+          foregroundColor: p.primaryBrandText,
+          minimumSize: const Size(
+            AppDimensions.minIconTarget,
+            AppDimensions.minIconTarget,
+          ),
           shape: const RoundedRectangleBorder(
             borderRadius: AppDimensions.borderRadius,
           ),
@@ -361,6 +577,7 @@ abstract final class AppTheme {
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
+          foregroundColor: p.primaryText,
           minimumSize: const Size(
             AppDimensions.minIconTarget,
             AppDimensions.minIconTarget,
@@ -371,8 +588,8 @@ abstract final class AppTheme {
         ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: AppColors.primarySlate,
-        foregroundColor: AppColors.cardSurface,
+        backgroundColor: p.primaryBrandFill,
+        foregroundColor: p.onPrimaryBrand,
         elevation: 0,
         focusElevation: 0,
         hoverElevation: 0,
@@ -383,15 +600,14 @@ abstract final class AppTheme {
         extendedTextStyle: AppTypography.label(
           fontSize: 14,
           fontWeight: FontWeight.w700,
-          color: AppColors.cardSurface,
           letterSpacing: 0.3,
         ),
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        backgroundColor: AppColors.cardSurface,
+        backgroundColor: p.cardSurface,
         elevation: 0,
-        selectedItemColor: AppColors.primarySlate,
-        unselectedItemColor: AppColors.secondaryText,
+        selectedItemColor: p.primaryBrandText,
+        unselectedItemColor: p.secondaryText,
         type: BottomNavigationBarType.fixed,
         selectedLabelStyle: AppTypography.label(
           fontSize: 12,
@@ -402,63 +618,76 @@ abstract final class AppTheme {
           fontWeight: FontWeight.w500,
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.cardSurface,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: p.cardSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(
+          borderRadius: const BorderRadius.vertical(
             top: Radius.circular(16),
           ),
           side: BorderSide(
-            color: AppColors.hairlineBorder,
+            color: p.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
         ),
       ),
-      dialogTheme: const DialogThemeData(
-        backgroundColor: AppColors.cardSurface,
+      dialogTheme: DialogThemeData(
+        backgroundColor: p.cardSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        titleTextStyle: AppTypography.heading(
+          fontSize: 18,
+          color: p.primaryText,
+        ),
+        contentTextStyle: AppTypography.body(
+          fontSize: 14,
+          color: p.secondaryText,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: AppDimensions.borderRadius,
           side: BorderSide(
-            color: AppColors.hairlineBorder,
+            color: p.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: AppColors.subtleSurface,
-        selectedColor: AppColors.primarySlate,
+        backgroundColor: p.subtleSurface,
+        selectedColor: p.primaryBrandFill,
         elevation: 0,
         pressElevation: 0,
         shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(
+        shape: RoundedRectangleBorder(
           borderRadius: AppDimensions.borderRadius,
           side: BorderSide(
-            color: AppColors.hairlineBorder,
+            color: p.hairlineBorder,
             width: AppDimensions.borderWidth,
           ),
         ),
         labelStyle: AppTypography.label(
           fontSize: 13,
           fontWeight: FontWeight.w600,
-          color: AppColors.primaryText,
+          color: p.primaryText,
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.primarySlate,
+        backgroundColor: p.primaryBrandFill,
         contentTextStyle: AppTypography.body(
           fontSize: 13,
-          color: AppColors.cardSurface,
+          color: p.onPrimaryBrand,
         ),
+        actionTextColor: p.onPrimaryBrand,
         elevation: 0,
         behavior: SnackBarBehavior.floating,
         shape: const RoundedRectangleBorder(
           borderRadius: AppDimensions.borderRadius,
         ),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: p.primaryBrandText,
+        linearTrackColor: p.subtleSurface,
       ),
     );
   }
