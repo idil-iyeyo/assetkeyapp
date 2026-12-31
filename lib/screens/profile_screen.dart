@@ -74,6 +74,62 @@ class ProfileScreen extends StatelessWidget {
     // AuthGateRouter pops back to root and displays LoginScreen automatically.
   }
 
+  Future<void> _handleDeleteAccount(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    if (!auth.isOnline) return;
+
+    if (auth.isAdmin) {
+      final adminCount = context
+          .read<AdminMembersProvider>()
+          .approvedAdminCount;
+      if (adminCount <= 1) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) {
+            return AlertDialog(
+              title: Text(
+                'Promote Another Admin First',
+                style: AppTypography.heading(fontSize: 18),
+              ),
+              content: Text(
+                'You are the sole active administrator for this organization. Promote another approved member to Admin before requesting deletion so the organization is not locked out.',
+                style: AppTypography.body(
+                  fontSize: 14,
+                  color: AppColors.secondaryText,
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('OK'),
+                ),
+              ],
+            );
+          },
+        );
+        return;
+      }
+    }
+
+    final result = await showDialog<({bool confirmed, String reason})>(
+      context: context,
+      builder: (_) => _DeleteAccountDialog(isAdmin: auth.isAdmin),
+    );
+    if (result == null || !result.confirmed || !context.mounted) return;
+
+    final ok = await auth.requestAccountDeletion(reason: result.reason);
+    if (!context.mounted) return;
+    if (!ok && auth.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text(auth.errorMessage!),
+        ),
+      );
+    }
+    // On success, AuthGateRouter pops to LoginScreen and shows auth.infoMessage.
+  }
+
   Future<void> _editAdminProfile(
     BuildContext context,
     OrgMember member,
@@ -130,7 +186,12 @@ class ProfileScreen extends StatelessWidget {
     final user = auth.currentUser;
     final member = auth.currentMembership;
     final pendingCount = auth.isAdmin
-        ? context.select<AdminMembersProvider, int>((p) => p.pendingCount)
+        ? context.select<AdminMembersProvider, int>(
+              (p) => p.totalMemberPendingCount,
+            ) +
+            context.select<EquipmentProvider, int>(
+              (p) => p.pendingDeletionCount,
+            )
         : 0;
     final displayName =
         member?.fullName ?? user?.fullName ?? 'Facility Technician';
@@ -471,8 +532,8 @@ class ProfileScreen extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   pendingCount > 0
-                                      ? '$pendingCount verified worker request${pendingCount == 1 ? '' : 's'} waiting for review'
-                                      : 'Approve new workers, manage roles, or revoke access',
+                                      ? '$pendingCount pending request${pendingCount == 1 ? '' : 's'} waiting for review'
+                                      : 'Approve workers, deletion requests, roles, or revoke access',
                                   style: AppTypography.body(
                                     fontSize: 12,
                                     color: pendingCount > 0
@@ -579,10 +640,111 @@ class ProfileScreen extends StatelessWidget {
                 icon: const Icon(Icons.logout),
                 label: const Text('Sign Out'),
               ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: (auth.isLoading || !isOnline)
+                    ? null
+                    : () => _handleDeleteAccount(context),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.brokenText,
+                  side: BorderSide(
+                    color: AppColors.brokenText.withValues(alpha: 0.5),
+                    width: AppDimensions.borderWidth,
+                  ),
+                ),
+                icon: const Icon(Icons.delete_forever_outlined),
+                label: const Text('Delete Account'),
+              ),
+              if (!isOnline) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Account deletion requires an internet connection.',
+                  textAlign: TextAlign.center,
+                  style: AppTypography.mono(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.secondaryText,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog({required this.isAdmin});
+
+  final bool isAdmin;
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final TextEditingController _reasonController = TextEditingController();
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final description = widget.isAdmin
+        ? 'Admins cannot self-delete. Confirming will immediately suspend and sign out your account until another administrator approves or declines the request. If declined, your Admin access will be restored cleanly.'
+        : 'Confirming will immediately suspend and sign out your account. You will not be able to log in until an administrator reviews your request. If declined, your access will be restored cleanly; if approved, your account will be permanently deleted while retaining audit history.';
+
+    return AlertDialog(
+      title: Text(
+        'Request Account Deletion?',
+        style: AppTypography.heading(fontSize: 18),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              description,
+              style: AppTypography.body(
+                fontSize: 14,
+                color: AppColors.secondaryText,
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _reasonController,
+              maxLength: AppConfig.maxDeletionReasonLength,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Reason (optional)',
+                hintText: 'Brief explanation for the administrator',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(null),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop((
+            confirmed: true,
+            reason: _reasonController.text.trim(),
+          )),
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.brokenText,
+          ),
+          child: const Text('Confirm & Suspend'),
+        ),
+      ],
     );
   }
 }

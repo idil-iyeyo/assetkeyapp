@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/models/maintenance_log.dart';
 import 'package:assetkeyapp/providers/auth_provider.dart';
@@ -108,6 +109,112 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
     }
   }
 
+  Future<void> _confirmAdminDelete(
+    BuildContext context,
+    Equipment equipment,
+  ) async {
+    final auth = context.read<AuthProvider>();
+    final actor = auth.currentActor;
+    if (!auth.canDeleteEquipmentDirectly || actor == null) return;
+
+    final result = await showDialog<({bool confirmed, String reason})>(
+      context: context,
+      builder: (_) => _AdminDeleteEquipmentDialog(equipment: equipment),
+    );
+    if (result == null || !result.confirmed || !context.mounted) return;
+
+    try {
+      await context.read<EquipmentProvider>().deleteEquipment(
+        assetId: equipment.assetId,
+        adminActor: actor,
+        reason: result.reason.trim().isEmpty ? null : result.reason.trim(),
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('DELETED // ${equipment.assetId}')),
+      );
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('DELETE FAILED: $e'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _confirmDenyDeletion(
+    BuildContext context,
+    Equipment equipment,
+  ) async {
+    final auth = context.read<AuthProvider>();
+    final actor = auth.currentActor;
+    if (!auth.canDeleteEquipmentDirectly || actor == null) return;
+
+    final result = await showDialog<({bool confirmed, String reason})>(
+      context: context,
+      builder: (_) => _DenyDeletionRequestDialog(assetId: equipment.assetId),
+    );
+    if (result == null || !result.confirmed || !context.mounted) return;
+
+    try {
+      await context.read<EquipmentProvider>().denyEquipmentDeletion(
+        assetId: equipment.assetId,
+        adminActor: actor,
+        reason: result.reason.trim().isEmpty ? null : result.reason.trim(),
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('DELETION DENIED // ${equipment.assetId}')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('DENY FAILED: $e'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _confirmTechnicianRequestDeletion(
+    BuildContext context,
+    Equipment equipment,
+  ) async {
+    final auth = context.read<AuthProvider>();
+    final actor = auth.currentActor;
+    if (!auth.canRequestEquipmentDeletion || actor == null) return;
+
+    final description = await showDialog<String>(
+      context: context,
+      builder: (_) => _RequestAssetDeletionDialog(equipment: equipment),
+    );
+    if (description == null || !context.mounted) return;
+
+    try {
+      await context.read<EquipmentProvider>().requestEquipmentDeletion(
+        assetId: equipment.assetId,
+        reason: description,
+        actor: actor,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('DELETION REQUESTED // ${equipment.assetId}')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('REQUEST FAILED: $e'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -135,7 +242,10 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
           );
         }
 
-        if (equipment == null) {
+        if (equipment == null || equipment.isDeleted) {
+          final isRemoved =
+              (equipment?.isDeleted ?? false) ||
+              provider.isAssetSoftDeleted(assetId);
           return Scaffold(
             appBar: AppBar(title: Text(assetId)),
             body: Center(
@@ -148,7 +258,9 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        'EQUIPMENT "$assetId" NOT FOUND',
+                        isRemoved
+                            ? 'ASSET "$assetId" HAS BEEN REMOVED'
+                            : 'EQUIPMENT "$assetId" NOT FOUND',
                         textAlign: TextAlign.center,
                         style: AppTypography.mono(
                           fontSize: 14,
@@ -156,7 +268,17 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
                           color: AppColors.brokenText,
                         ),
                       ),
-                      if (auth.canManageEquipment) ...[
+                      if (isRemoved) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          'This asset was deleted by an administrator. Its record and audit history remain preserved in Cloud Firestore.',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.body(
+                            fontSize: 13,
+                            color: AppColors.secondaryText,
+                          ),
+                        ),
+                      ] else if (auth.canManageEquipment) ...[
                         const SizedBox(height: 16),
                         ElevatedButton.icon(
                           onPressed: () {
@@ -222,6 +344,33 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
                         : Icons.archive_outlined,
                   ),
                 ),
+              if (auth.canDeleteEquipmentDirectly)
+                IconButton(
+                  onPressed:
+                      !isOnline ||
+                          equipment.isPendingSync ||
+                          provider.isMutating
+                      ? null
+                      : () => _confirmAdminDelete(context, equipment),
+                  tooltip: 'Delete Equipment',
+                  icon: const Icon(Icons.delete_outline),
+                )
+              else if (auth.canRequestEquipmentDeletion)
+                IconButton(
+                  onPressed:
+                      !isOnline ||
+                          equipment.isPendingSync ||
+                          provider.isMutating ||
+                          equipment.hasPendingDeletionRequest
+                      ? null
+                      : () =>
+                            _confirmTechnicianRequestDeletion(
+                              context,
+                              equipment,
+                            ),
+                  tooltip: 'Request Asset Deletion',
+                  icon: const Icon(Icons.delete_outline),
+                ),
             ],
           ),
           body: Center(
@@ -236,6 +385,102 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
                       equipment.lastInspectedAt,
                     ),
                   ),
+                  if (equipment.hasPendingDeletionRequest) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.brokenFill,
+                        borderRadius: AppDimensions.borderRadius,
+                        border: Border.all(
+                          color: AppColors.brokenText.withValues(alpha: 0.4),
+                          width: AppDimensions.borderWidth,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'DELETION REQUESTED',
+                            style: AppTypography.mono(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.brokenText,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Requested by ${equipment.deletionRequestedByName ?? 'Technician'}'
+                            ' (${equipment.deletionRequestedByStaffId ?? 'UNASSIGNED'})'
+                            '${equipment.deletionRequestedAt != null ? ' · ${_timestampFormat.format(equipment.deletionRequestedAt!)}' : ''}',
+                            style: AppTypography.mono(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.brokenText,
+                            ),
+                          ),
+                          if (equipment.deletionRequestReason != null &&
+                              equipment.deletionRequestReason!
+                                  .trim()
+                                  .isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              equipment.deletionRequestReason!,
+                              style: AppTypography.body(
+                                fontSize: 13,
+                                color: AppColors.primaryText,
+                              ),
+                            ),
+                          ],
+                          if (auth.canDeleteEquipmentDirectly) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                ElevatedButton.icon(
+                                  onPressed: !isOnline || provider.isMutating
+                                      ? null
+                                      : () => _confirmAdminDelete(
+                                          context,
+                                          equipment,
+                                        ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.brokenText,
+                                    minimumSize: const Size(
+                                      150,
+                                      AppDimensions.minIconTarget,
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Approve & Delete'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: !isOnline || provider.isMutating
+                                      ? null
+                                      : () => _confirmDenyDeletion(
+                                          context,
+                                          equipment,
+                                        ),
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(
+                                      130,
+                                      AppDimensions.minIconTarget,
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.close, size: 18),
+                                  label: const Text('Deny Request'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                   if (equipment.isArchived) ...[
                     const SizedBox(height: 14),
                     Container(
@@ -312,10 +557,57 @@ class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
                       icon: const Icon(Icons.edit_outlined),
                       label: const Text('Edit Equipment Details'),
                     ),
+                    if (auth.canDeleteEquipmentDirectly) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed:
+                            !isOnline ||
+                                equipment.isPendingSync ||
+                                provider.isMutating
+                            ? null
+                            : () => _confirmAdminDelete(context, equipment),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.brokenText,
+                          side: BorderSide(
+                            color: AppColors.brokenText.withValues(alpha: 0.45),
+                            width: AppDimensions.borderWidth,
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Delete Equipment'),
+                      ),
+                    ] else if (auth.canRequestEquipmentDeletion) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed:
+                            !isOnline ||
+                                equipment.isPendingSync ||
+                                provider.isMutating ||
+                                equipment.hasPendingDeletionRequest
+                            ? null
+                            : () => _confirmTechnicianRequestDeletion(
+                                context,
+                                equipment,
+                              ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.brokenText,
+                          side: BorderSide(
+                            color: AppColors.brokenText.withValues(alpha: 0.45),
+                            width: AppDimensions.borderWidth,
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline),
+                        label: Text(
+                          equipment.hasPendingDeletionRequest
+                              ? 'Deletion Request Pending'
+                              : 'Request Asset Deletion',
+                        ),
+                      ),
+                    ],
                     if (!isOnline) ...[
                       const SizedBox(height: 6),
                       Text(
-                        'Editing asset details & archiving require an internet connection.',
+                        'Editing, archiving, and deletion actions require an internet connection.',
                         style: AppTypography.mono(
                           fontSize: 11,
                           fontWeight: FontWeight.w500,
@@ -794,6 +1086,250 @@ class _MaintenanceLogTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AdminDeleteEquipmentDialog extends StatefulWidget {
+  const _AdminDeleteEquipmentDialog({required this.equipment});
+
+  final Equipment equipment;
+
+  @override
+  State<_AdminDeleteEquipmentDialog> createState() =>
+      _AdminDeleteEquipmentDialogState();
+}
+
+class _AdminDeleteEquipmentDialogState
+    extends State<_AdminDeleteEquipmentDialog> {
+  final TextEditingController _reasonController = TextEditingController();
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final eq = widget.equipment;
+    return AlertDialog(
+      title: Text(
+        eq.hasPendingDeletionRequest
+            ? 'Approve & Delete ${eq.assetId}?'
+            : 'Delete ${eq.assetId}?',
+        style: AppTypography.heading(fontSize: 18),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${eq.name} will be removed from Dashboard, Directory, Archived, and NFC/HID search. Its record and audit history will remain preserved in Firestore to prevent insider sabotage.',
+              style: AppTypography.body(color: AppColors.secondaryText),
+            ),
+            if (eq.hasPendingDeletionRequest &&
+                eq.deletionRequestReason?.trim().isNotEmpty == true) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.brokenFill,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Technician request: ${eq.deletionRequestReason}',
+                  style: AppTypography.body(
+                    fontSize: 12,
+                    color: AppColors.brokenText,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _reasonController,
+              maxLength: AppConfig.maxDeletionReasonLength,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: eq.hasPendingDeletionRequest
+                    ? 'Admin Note (Optional)'
+                    : 'Reason (Optional)',
+                hintText: eq.hasPendingDeletionRequest
+                    ? 'Leave blank to keep technician description...'
+                    : 'Reason for deleting this asset...',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(null),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop((
+            confirmed: true,
+            reason: _reasonController.text.trim(),
+          )),
+          style: TextButton.styleFrom(foregroundColor: AppColors.brokenText),
+          child: Text(
+            eq.hasPendingDeletionRequest ? 'Approve & Delete' : 'Delete',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DenyDeletionRequestDialog extends StatefulWidget {
+  const _DenyDeletionRequestDialog({required this.assetId});
+
+  final String assetId;
+
+  @override
+  State<_DenyDeletionRequestDialog> createState() =>
+      _DenyDeletionRequestDialogState();
+}
+
+class _DenyDeletionRequestDialogState
+    extends State<_DenyDeletionRequestDialog> {
+  final TextEditingController _reasonController = TextEditingController();
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        'Deny Deletion Request?',
+        style: AppTypography.heading(fontSize: 18),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${widget.assetId} will stay active and the pending deletion request flag will be cleared.',
+              style: AppTypography.body(color: AppColors.secondaryText),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _reasonController,
+              maxLength: AppConfig.maxDeletionReasonLength,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Denial Note (Optional)',
+                hintText: 'Explain why this asset is being kept...',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(null),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop((
+            confirmed: true,
+            reason: _reasonController.text.trim(),
+          )),
+          child: const Text('Deny Request'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RequestAssetDeletionDialog extends StatefulWidget {
+  const _RequestAssetDeletionDialog({required this.equipment});
+
+  final Equipment equipment;
+
+  @override
+  State<_RequestAssetDeletionDialog> createState() =>
+      _RequestAssetDeletionDialogState();
+}
+
+class _RequestAssetDeletionDialogState
+    extends State<_RequestAssetDeletionDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final TextEditingController _descriptionController = TextEditingController();
+
+  @override
+  void dispose() {
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final form = _formKey.currentState;
+    if (form == null || !form.validate()) return;
+    Navigator.of(context).pop(_descriptionController.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        'Request Deletion of ${widget.equipment.assetId}?',
+        style: AppTypography.heading(fontSize: 18),
+      ),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Provide a brief description explaining why ${widget.equipment.name} should be deleted. An administrator will approve or deny your request.',
+                style: AppTypography.body(color: AppColors.secondaryText),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _descriptionController,
+                maxLength: AppConfig.maxDeletionReasonLength,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Brief Description *',
+                  hintText: 'e.g., Decommissioned and replaced by new unit...',
+                ),
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) {
+                    return 'Please provide a brief description.';
+                  }
+                  if (trimmed.length > AppConfig.maxDeletionReasonLength) {
+                    return 'Max ${AppConfig.maxDeletionReasonLength} characters.';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(null),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _submit,
+          style: TextButton.styleFrom(foregroundColor: AppColors.brokenText),
+          child: const Text('Submit Request'),
+        ),
+      ],
     );
   }
 }

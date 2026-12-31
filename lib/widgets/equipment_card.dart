@@ -98,6 +98,30 @@ class EquipmentCard extends StatelessWidget {
                     StatusBadge(status: equipment.status, compact: true),
                 ],
               ),
+              if (equipment.hasPendingDeletionRequest) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.brokenFill,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: AppColors.brokenText.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    'DELETION REQUESTED',
+                    style: AppTypography.mono(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.brokenText,
+                    ),
+                  ),
+                ),
+              ],
               if (equipment.hasSyncConflict || equipment.isPendingSync) ...[
                 const SizedBox(height: 8),
                 Container(

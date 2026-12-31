@@ -1078,6 +1078,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Team & Approvals'));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.textContaining('Active ('));
         await tester.tap(find.textContaining('Active ('));
         await tester.pumpAndSettle();
 
@@ -1103,6 +1104,7 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // Check Inactive tab shows suspended account with reason
+        await tester.ensureVisible(find.textContaining('Inactive ('));
         await tester.tap(find.textContaining('Inactive ('));
         await tester.pumpAndSettle();
         expect(find.text('SUSPENDED'), findsOneWidget);
@@ -1368,6 +1370,637 @@ void main() {
             greaterThanOrEqualTo(16.0),
           );
         }
+      },
+    );
+  });
+
+  group('Audited Account Deletion & Asset Deletion', () {
+    test('Models round-trip deletion fields and action types cleanly', () {
+      final now = DateTime(2026, 7, 1, 14, 0);
+
+      final member = OrgMember(
+        uid: 'u-del',
+        orgId: AppConfig.defaultOrgId,
+        fullName: 'Test Tech',
+        staffId: 'TECH-999',
+        email: 'del@facility.local',
+        role: MemberRole.technician,
+        status: MembershipStatus.pendingDeletion,
+        requestedAt: now,
+        deletionRequestedAt: now,
+        deletionRequestReason: 'Transferring department',
+      );
+      expect(member.status.blocksLogin, isTrue);
+      expect(member.status.isPendingDeletion, isTrue);
+      final cachedMember = OrgMember.fromMap(
+        member.toCacheMap(),
+        uid: 'u-del',
+        orgId: AppConfig.defaultOrgId,
+      );
+      expect(cachedMember.status, MembershipStatus.pendingDeletion);
+      expect(cachedMember.deletionRequestReason, 'Transferring department');
+
+      final deletedMember = member.copyWith(
+        status: MembershipStatus.deleted,
+        deletedAt: now,
+        deletedByUid: 'local-admin-001',
+        deletedByName: 'Dr. Maya Lin',
+      );
+      expect(deletedMember.status.blocksLogin, isTrue);
+      expect(deletedMember.status.isDeleted, isTrue);
+      expect(
+        OrgMember.fromMap(deletedMember.toCacheMap()).deletedByName,
+        'Dr. Maya Lin',
+      );
+
+      final requestedEq = Equipment(
+        assetId: 'eq-del',
+        name: 'Old Scope',
+        roomLocation: 'Lab A',
+        status: EquipmentStatus.broken,
+        lastInspectedAt: now,
+        updatedByUid: 'u-1',
+        updatedByName: 'Ali Rahman',
+        updatedByStaffId: 'TECH-104',
+        updatedByRole: MemberRole.technician,
+        deletionRequestStatus: 'pending',
+        deletionRequestedAt: now,
+        deletionRequestedByUid: 'u-1',
+        deletionRequestedByName: 'Ali Rahman',
+        deletionRequestedByStaffId: 'TECH-104',
+        deletionRequestReason: 'Decommissioned unit',
+      );
+      expect(requestedEq.hasPendingDeletionRequest, isTrue);
+      final eqRoundTrip = Equipment.fromMap(
+        requestedEq.toCacheMap(),
+        docId: 'EQ-DEL',
+      );
+      expect(eqRoundTrip.hasPendingDeletionRequest, isTrue);
+      expect(eqRoundTrip.deletionRequestReason, 'Decommissioned unit');
+
+      final deletedEq = requestedEq.copyWith(
+        isDeleted: true,
+        deletedAt: now,
+        deletedByUid: 'local-admin-001',
+        deletedByName: 'Dr. Maya Lin',
+        deletedByStaffId: 'ADMIN-001',
+        deletionReason: 'Approved removal',
+        deletionRequestStatus: 'approved',
+      );
+      expect(deletedEq.isDeleted, isTrue);
+      expect(deletedEq.hasPendingDeletionRequest, isFalse);
+      final delEqRoundTrip = Equipment.fromMap(
+        deletedEq.toMap(),
+        docId: 'EQ-DEL',
+      );
+      expect(delEqRoundTrip.isDeleted, isTrue);
+      expect(delEqRoundTrip.deletionReason, 'Approved removal');
+      expect(delEqRoundTrip.deletionRequestStatus, 'approved');
+
+      expect(
+        MaintenanceActionType.fromString('deletion_requested'),
+        MaintenanceActionType.deletionRequested,
+      );
+      expect(
+        MaintenanceActionType.fromString('deletion_denied'),
+        MaintenanceActionType.deletionDenied,
+      );
+      expect(
+        MaintenanceActionType.fromString('deleted'),
+        MaintenanceActionType.deleted,
+      );
+    });
+
+    testWidgets(
+      'Technician account deletion: suspend, block login, decline & restore, then approve & retain read-only',
+      (WidgetTester tester) async {
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: NfcService(),
+            firebaseConfigured: false,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+
+        // Sign in as TECH-104 and request account deletion
+        await tester.tap(find.text('TECH-208'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Delete Account'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Delete Account'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          'Leaving facility team.',
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Confirm & Suspend'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Signed out immediately with info banner on LoginScreen
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.textContaining('ACCOUNT_DELETION_REQUESTED'), findsOneWidget);
+
+        // Login blocked while pending deletion
+        await tester.ensureVisible(find.text('TECH-208'));
+        await tester.tap(find.text('TECH-208'));
+        await tester.pump();
+        await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.textContaining('ACCOUNT_SUSPENDED'), findsOneWidget);
+
+        // Admin declines deletion -> TECH-208 restored cleanly
+        await tester.ensureVisible(find.text('ADMIN-001'));
+        await tester.tap(find.text('ADMIN-001'));
+        await tester.pump();
+        await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Team & Approvals'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.textContaining('Account Deletions (1)'));
+        await tester.tap(find.textContaining('Account Deletions (1)'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Leaving facility team.'), findsOneWidget);
+        await tester.tap(find.text('Decline & Restore'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Decline & Restore'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Account Deletions (0)'), findsOneWidget);
+
+        // Admin signs out -> TECH-208 signs back in cleanly
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sign Out'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Sign Out'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Sign Out'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('TECH-208'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        expect(find.byType(MainShellScreen), findsOneWidget);
+
+        // TECH-208 requests deletion again -> Admin approves
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        ScaffoldMessenger.of(
+          tester.element(find.byType(ProfileScreen)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Delete Account'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Delete Account'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Confirm & Suspend'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('ADMIN-001'));
+        await tester.tap(find.text('ADMIN-001'));
+        await tester.pump();
+        await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Team & Approvals'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.textContaining('Account Deletions (1)'));
+        await tester.tap(find.textContaining('Account Deletions (1)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Approve Deletion'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Approve Deletion'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Inactive tab shows read-only DELETED record with no Reactivate/Edit
+        await tester.ensureVisible(find.textContaining('Inactive ('));
+        await tester.tap(find.textContaining('Inactive ('));
+        await tester.pumpAndSettle();
+        expect(find.text('DELETED'), findsOneWidget);
+        expect(
+          find.text('PERMANENTLY DELETED · AUDIT RECORD RETAINED'),
+          findsOneWidget,
+        );
+        expect(find.text('Reactivate'), findsNothing);
+        expect(find.text('Edit Details'), findsNothing);
+
+        // Past maintenance logs for TECH-208 remain retained in Firestore
+        final logs = await firestoreService.fetchMaintenanceLogsDelta(
+          AppConfig.defaultOrgId,
+        );
+        expect(
+          logs.any((l) => l.performedByUid == 'local-tech-208'),
+          isTrue,
+        );
+
+        // Login attempt by permanently deleted account fails
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sign Out'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Sign Out'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Sign Out'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('TECH-208'));
+        await tester.tap(find.text('TECH-208'));
+        await tester.pump();
+        await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.textContaining('ACCOUNT_DELETED'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Sole admin deletion blocked; with 2 admins, admin self-deletion suspends for peer review and preserves role on decline',
+      (WidgetTester tester) async {
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: NfcService(),
+            firebaseConfigured: false,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+
+        // Sole admin is blocked from requesting account deletion
+        await tester.tap(find.text('ADMIN-001'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Delete Account'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Delete Account'));
+        await tester.pumpAndSettle();
+        expect(find.text('Promote Another Admin First'), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+
+        // Promote TECH-104 to Admin so there are 2 admins
+        final adminActor = (await firestoreService.getMember(
+          AppConfig.defaultOrgId,
+          'local-admin-001',
+        ))!;
+        await firestoreService.reviewMember(
+          orgId: AppConfig.defaultOrgId,
+          targetUid: 'local-tech-104',
+          adminActor: adminActor,
+          newStatus: MembershipStatus.approved,
+          newRole: MemberRole.admin,
+        );
+        await tester.pumpAndSettle();
+
+        // ADMIN-001 requests deletion -> suspended (not self-deleted!)
+        await tester.scrollUntilVisible(
+          find.text('Delete Account'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Delete Account'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Admins cannot self-delete'), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Confirm & Suspend'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(LoginScreen), findsOneWidget);
+
+        // Verify status is pending_deletion, NOT deleted
+        final suspendedAdmin = await firestoreService.getMember(
+          AppConfig.defaultOrgId,
+          'local-admin-001',
+        );
+        expect(suspendedAdmin?.status, MembershipStatus.pendingDeletion);
+
+        // Second admin (TECH-104) signs in and declines -> ADMIN-001 restored as Admin
+        await tester.tap(find.widgetWithText(InkWell, 'AUTOFILL').first);
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Team & Approvals'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.textContaining('Account Deletions (1)'));
+        await tester.tap(find.textContaining('Account Deletions (1)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Decline & Restore'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Decline & Restore'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final restoredAdmin = await firestoreService.getMember(
+          AppConfig.defaultOrgId,
+          'local-admin-001',
+        );
+        expect(restoredAdmin?.status, MembershipStatus.approved);
+        expect(restoredAdmin?.role, MemberRole.admin);
+      },
+    );
+
+    testWidgets(
+      'Asset deletion: technician requests with description, admin denies/approves, admin direct delete, viewer read-only',
+      (WidgetTester tester) async {
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final authService = AuthService(
+          firestoreService: firestoreService,
+          useLocalFallback: true,
+        );
+
+        await tester.pumpWidget(
+          AssetKeyApp(
+            firestoreService: firestoreService,
+            authService: authService,
+            nfcService: NfcService(),
+            firebaseConfigured: false,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+
+        // Viewer cannot see Delete or Request Asset Deletion
+        await tester.tap(find.text('AUD-001 (Viewer)'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('PC-01'));
+        await tester.tap(find.text('PC-01'));
+        await tester.pumpAndSettle();
+        expect(find.text('Delete Equipment'), findsNothing);
+        expect(find.text('Request Asset Deletion'), findsNothing);
+        expect(find.byTooltip('Delete Equipment'), findsNothing);
+        expect(find.byTooltip('Request Asset Deletion'), findsNothing);
+
+        // Sign out Viewer -> Sign in as Technician
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sign Out'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Sign Out'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Sign Out'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('TECH-208'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('PC-01'));
+        await tester.tap(find.text('PC-01'));
+        await tester.pumpAndSettle();
+
+        // Request deletion requires brief description
+        await tester.scrollUntilVisible(
+          find.text('Request Asset Deletion'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Request Asset Deletion'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Submit Request'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Please provide a brief description.'),
+          findsOneWidget,
+        );
+
+        // Enter brief description and submit
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextFormField),
+          ),
+          'Obsolete oscilloscope replaced by new model.',
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Submit Request'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Banner AND immutable log badge visible, duplicate disabled, still inspectable
+        expect(find.text('DELETION REQUESTED'), findsNWidgets(2));
+        expect(find.text('Deletion Request Pending'), findsOneWidget);
+        expect(find.text('Update Status / Log Issue'), findsOneWidget);
+
+        // Sign out Technician -> Admin denies request from EquipmentDetailsScreen
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sign Out'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Sign Out'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Sign Out'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('ADMIN-001'));
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Team & Approvals'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.textContaining('Asset Deletions (1)'));
+        await tester.tap(find.textContaining('Asset Deletions (1)'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Obsolete oscilloscope replaced by new model.'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('View Asset'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Deny Request'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Deny Request'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Deny Request'), findsNothing);
+        expect(find.text('DELETION DENIED'), findsOneWidget);
+
+        // Admin directly deletes PC-01 -> hidden from app, retained in Firestore
+        await tester.scrollUntilVisible(
+          find.text('Delete Equipment'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Delete Equipment'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          'Confirmed decommissioned by admin.',
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Delete'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Check retained in Firestore with isDeleted == true
+        final retained = await firestoreService.getEquipmentById(
+          AppConfig.defaultOrgId,
+          'PC-01',
+        );
+        expect(retained, isNotNull);
+        expect(retained!.isDeleted, isTrue);
+        expect(retained.deletionReason, 'Confirmed decommissioned by admin.');
+
+        // Hidden from Directory and Archived tab
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Directory'));
+        await tester.pumpAndSettle();
+        expect(find.text('PC-01'), findsNothing);
+        await tester.ensureVisible(find.text('Archived (0)'));
+        await tester.tap(find.text('Archived (0)'));
+        await tester.pumpAndSettle();
+        expect(find.text('PC-01'), findsNothing);
+
+        // Re-registering deleted Asset ID is rejected as reserved
+        ScaffoldMessenger.of(
+          tester.element(find.byType(Scaffold).first),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add Asset'));
+        await tester.pumpAndSettle();
+        final fields = find.byType(TextFormField);
+        await tester.enterText(fields.at(0), 'PC-01');
+        await tester.enterText(fields.at(1), 'Replacement Unit');
+        await tester.enterText(fields.at(2), 'Lab B');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Save Equipment'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('RESERVED_ASSET_ID'), findsOneWidget);
       },
     );
   });

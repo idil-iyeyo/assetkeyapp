@@ -851,10 +851,107 @@ void main() {
         expect(archiveIcon.onPressed, isNull);
         expect(
           find.text(
-            'Editing asset details & archiving require an internet connection.',
+            'Editing, archiving, and deletion actions require an internet connection.',
           ),
           findsOneWidget,
         );
+        final deleteButton = tester.widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Delete Equipment'),
+        );
+        expect(deleteButton.onPressed, isNull);
+
+        // ProfileScreen disables Delete Account offline
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Technician Profile'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Delete Account'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        final deleteAccountBtn = tester.widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Delete Account'),
+        );
+        expect(deleteAccountBtn.onPressed, isNull);
+      },
+    );
+
+    test(
+      'Offline sync returns targetMissing conflict when asset was soft-deleted on server',
+      () async {
+        final firestoreService = FirestoreService(useLocalFallback: true);
+        final cache = LocalCacheStore.inMemory();
+        final connectivity = ConnectivityService(
+          initialOnline: false,
+          enableLiveMonitoring: false,
+        );
+        final syncService = OfflineSyncService(
+          firestoreService: firestoreService,
+          localCacheStore: cache,
+          connectivityService: connectivity,
+        );
+        final admin = (await firestoreService.getMember(
+          orgId,
+          'local-admin-001',
+        ))!;
+        final tech = (await firestoreService.getMember(
+          orgId,
+          'local-tech-104',
+        ))!;
+        final baseline = (await firestoreService.getEquipmentById(
+          orgId,
+          'AC-01',
+        ))!;
+
+        syncService.syncAuthContext(
+          isApproved: true,
+          orgId: orgId,
+          uid: tech.uid,
+          actor: tech.toActorSnapshot(),
+        );
+
+        await syncService.enqueueInspection(
+          assetId: 'AC-01',
+          equipmentName: baseline.name,
+          roomLocation: baseline.roomLocation,
+          previousStatus: baseline.status,
+          newStatus: EquipmentStatus.needsService,
+          note: 'Belt squeal heard offline',
+          actor: tech.toActorSnapshot(),
+          baselineLastInspectedAt: baseline.lastInspectedAt,
+        );
+
+        // Admin deletes AC-01 on the server while tech is offline
+        await firestoreService.deleteEquipment(
+          orgId: orgId,
+          assetId: 'AC-01',
+          adminActor: admin.toActorSnapshot(),
+          reason: 'Decommissioned unit',
+        );
+
+        // Tech reconnects -> item pauses as targetMissing conflict
+        connectivity.setSimulatedOnline(true);
+        await syncService.syncPendingQueue();
+        expect(syncService.conflictItems, hasLength(1));
+        expect(
+          syncService.conflictItems.first.conflict?.reason,
+          OfflineConflictReason.targetMissing,
+        );
+
+        // Force-applying status must still NOT mutate the deleted asset
+        final outcome = await syncService.resolveApplyMyStatus(
+          syncService.conflictItems.first.queueId,
+        );
+        expect(outcome.synced, isFalse);
+        expect(outcome.conflictReason, OfflineConflictReason.targetMissing);
+
+        final stillDeleted = await firestoreService.getEquipmentById(
+          orgId,
+          'AC-01',
+        );
+        expect(stillDeleted!.isDeleted, isTrue);
+        expect(stillDeleted.status, baseline.status);
       },
     );
 

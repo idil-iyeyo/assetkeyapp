@@ -48,6 +48,18 @@ class Equipment {
     DateTime? createdAt,
     String? createdByUid,
     this.isArchived = false,
+    this.isDeleted = false,
+    this.deletedAt,
+    this.deletedByUid,
+    this.deletedByName,
+    this.deletedByStaffId,
+    this.deletionReason,
+    this.deletionRequestStatus,
+    this.deletionRequestedAt,
+    this.deletionRequestedByUid,
+    this.deletionRequestedByName,
+    this.deletionRequestedByStaffId,
+    this.deletionRequestReason,
     this.isPendingSync = false,
     this.hasSyncConflict = false,
     this.schemaVersion = AppConfig.schemaVersion,
@@ -73,6 +85,22 @@ class Equipment {
   final DateTime createdAt;
   final String createdByUid;
   final bool isArchived;
+  final bool isDeleted;
+  final DateTime? deletedAt;
+  final String? deletedByUid;
+  final String? deletedByName;
+  final String? deletedByStaffId;
+  final String? deletionReason;
+  final String? deletionRequestStatus;
+  final DateTime? deletionRequestedAt;
+  final String? deletionRequestedByUid;
+  final String? deletionRequestedByName;
+  final String? deletionRequestedByStaffId;
+  final String? deletionRequestReason;
+
+  /// True when a technician has submitted a deletion request awaiting admin review.
+  bool get hasPendingDeletionRequest =>
+      !isDeleted && deletionRequestStatus == 'pending';
 
   /// Transient local UI flag indicating queued offline changes (not stored in Firestore).
   final bool isPendingSync;
@@ -112,6 +140,19 @@ class Equipment {
     DateTime? createdAt,
     String? createdByUid,
     bool? isArchived,
+    bool? isDeleted,
+    DateTime? deletedAt,
+    String? deletedByUid,
+    String? deletedByName,
+    String? deletedByStaffId,
+    String? deletionReason,
+    String? deletionRequestStatus,
+    DateTime? deletionRequestedAt,
+    String? deletionRequestedByUid,
+    String? deletionRequestedByName,
+    String? deletionRequestedByStaffId,
+    String? deletionRequestReason,
+    bool clearDeletionRequest = false,
     bool? isPendingSync,
     bool? hasSyncConflict,
     int? schemaVersion,
@@ -130,6 +171,30 @@ class Equipment {
       createdAt: createdAt ?? this.createdAt,
       createdByUid: createdByUid ?? this.createdByUid,
       isArchived: isArchived ?? this.isArchived,
+      isDeleted: isDeleted ?? this.isDeleted,
+      deletedAt: deletedAt ?? this.deletedAt,
+      deletedByUid: deletedByUid ?? this.deletedByUid,
+      deletedByName: deletedByName ?? this.deletedByName,
+      deletedByStaffId: deletedByStaffId ?? this.deletedByStaffId,
+      deletionReason: deletionReason ?? this.deletionReason,
+      deletionRequestStatus: clearDeletionRequest
+          ? null
+          : (deletionRequestStatus ?? this.deletionRequestStatus),
+      deletionRequestedAt: clearDeletionRequest
+          ? null
+          : (deletionRequestedAt ?? this.deletionRequestedAt),
+      deletionRequestedByUid: clearDeletionRequest
+          ? null
+          : (deletionRequestedByUid ?? this.deletionRequestedByUid),
+      deletionRequestedByName: clearDeletionRequest
+          ? null
+          : (deletionRequestedByName ?? this.deletionRequestedByName),
+      deletionRequestedByStaffId: clearDeletionRequest
+          ? null
+          : (deletionRequestedByStaffId ?? this.deletionRequestedByStaffId),
+      deletionRequestReason: clearDeletionRequest
+          ? null
+          : (deletionRequestReason ?? this.deletionRequestReason),
       isPendingSync: isPendingSync ?? this.isPendingSync,
       hasSyncConflict: hasSyncConflict ?? this.hasSyncConflict,
       schemaVersion: schemaVersion ?? this.schemaVersion,
@@ -152,6 +217,24 @@ class Equipment {
       'createdAt': createdAt.toIso8601String(),
       'createdByUid': createdByUid,
       'isArchived': isArchived,
+      if (isDeleted) 'isDeleted': isDeleted,
+      if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
+      if (deletedByUid != null) 'deletedByUid': deletedByUid,
+      if (deletedByName != null) 'deletedByName': deletedByName,
+      if (deletedByStaffId != null) 'deletedByStaffId': deletedByStaffId,
+      if (deletionReason != null) 'deletionReason': deletionReason,
+      if (deletionRequestStatus != null)
+        'deletionRequestStatus': deletionRequestStatus,
+      if (deletionRequestedAt != null)
+        'deletionRequestedAt': deletionRequestedAt!.toIso8601String(),
+      if (deletionRequestedByUid != null)
+        'deletionRequestedByUid': deletionRequestedByUid,
+      if (deletionRequestedByName != null)
+        'deletionRequestedByName': deletionRequestedByName,
+      if (deletionRequestedByStaffId != null)
+        'deletionRequestedByStaffId': deletionRequestedByStaffId,
+      if (deletionRequestReason != null)
+        'deletionRequestReason': deletionRequestReason,
       'schemaVersion': schemaVersion,
     };
   }
@@ -175,6 +258,24 @@ class Equipment {
           : Timestamp.fromDate(createdAt),
       'createdByUid': createdByUid,
       'isArchived': isArchived,
+      if (isDeleted) 'isDeleted': isDeleted,
+      if (deletedAt != null) 'deletedAt': Timestamp.fromDate(deletedAt!),
+      if (deletedByUid != null) 'deletedByUid': deletedByUid,
+      if (deletedByName != null) 'deletedByName': deletedByName,
+      if (deletedByStaffId != null) 'deletedByStaffId': deletedByStaffId,
+      if (deletionReason != null) 'deletionReason': deletionReason,
+      if (deletionRequestStatus != null)
+        'deletionRequestStatus': deletionRequestStatus,
+      if (deletionRequestedAt != null)
+        'deletionRequestedAt': Timestamp.fromDate(deletionRequestedAt!),
+      if (deletionRequestedByUid != null)
+        'deletionRequestedByUid': deletionRequestedByUid,
+      if (deletionRequestedByName != null)
+        'deletionRequestedByName': deletionRequestedByName,
+      if (deletionRequestedByStaffId != null)
+        'deletionRequestedByStaffId': deletionRequestedByStaffId,
+      if (deletionRequestReason != null)
+        'deletionRequestReason': deletionRequestReason,
       'schemaVersion': schemaVersion,
     };
   }
@@ -215,6 +316,18 @@ class Equipment {
           (map['updatedByUid'] as String?) ??
           '',
       isArchived: (map['isArchived'] as bool?) ?? false,
+      isDeleted: (map['isDeleted'] as bool?) ?? false,
+      deletedAt: _parseOptionalTimestamp(map['deletedAt']),
+      deletedByUid: map['deletedByUid'] as String?,
+      deletedByName: map['deletedByName'] as String?,
+      deletedByStaffId: map['deletedByStaffId'] as String?,
+      deletionReason: map['deletionReason'] as String?,
+      deletionRequestStatus: map['deletionRequestStatus'] as String?,
+      deletionRequestedAt: _parseOptionalTimestamp(map['deletionRequestedAt']),
+      deletionRequestedByUid: map['deletionRequestedByUid'] as String?,
+      deletionRequestedByName: map['deletionRequestedByName'] as String?,
+      deletionRequestedByStaffId: map['deletionRequestedByStaffId'] as String?,
+      deletionRequestReason: map['deletionRequestReason'] as String?,
       schemaVersion:
           (map['schemaVersion'] as num?)?.toInt() ?? AppConfig.schemaVersion,
     );
@@ -225,5 +338,13 @@ class Equipment {
     if (raw is DateTime) return raw;
     if (raw is String) return DateTime.tryParse(raw) ?? DateTime.now();
     return DateTime.now();
+  }
+
+  static DateTime? _parseOptionalTimestamp(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is Timestamp) return raw.toDate();
+    if (raw is DateTime) return raw;
+    if (raw is String) return DateTime.tryParse(raw);
+    return null;
   }
 }

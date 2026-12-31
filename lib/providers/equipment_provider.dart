@@ -104,12 +104,15 @@ class EquipmentProvider extends ChangeNotifier {
       List.unmodifiable(_computeMergedActivityLogs());
 
   List<Equipment> _computeMergedEquipment() {
-    final byId = <String, Equipment>{
-      for (final item in _baseEquipment) item.assetId: item,
-    };
-
+    final visibleBase = _baseEquipment
+        .where((item) => !item.isDeleted)
+        .toList();
     final outbox = _offlineSyncService?.items ?? const <OfflineQueueItem>[];
-    if (outbox.isEmpty) return _baseEquipment;
+    if (outbox.isEmpty) return visibleBase;
+
+    final byId = <String, Equipment>{
+      for (final item in visibleBase) item.assetId: item,
+    };
 
     final sorted = List<OfflineQueueItem>.from(outbox)
       ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
@@ -424,9 +427,14 @@ class EquipmentProvider extends ChangeNotifier {
   List<Equipment> get archivedEquipment =>
       allEquipment.where((e) => e.isArchived).toList();
 
+  List<Equipment> get pendingDeletionEquipment =>
+      allEquipment.where((e) => e.hasPendingDeletionRequest).toList();
+
   int get totalCount => activeEquipment.length;
 
   int get archivedCount => archivedEquipment.length;
+
+  int get pendingDeletionCount => pendingDeletionEquipment.length;
 
   int get workingCount => activeEquipment
       .where((e) => e.status == EquipmentStatus.working)
@@ -626,8 +634,19 @@ class EquipmentProvider extends ChangeNotifier {
     return null;
   }
 
+  bool isAssetSoftDeleted(String rawCode) {
+    final normalized = Equipment.normalizeAssetId(rawCode);
+    if (normalized.isEmpty) return false;
+    for (final item in _baseEquipment) {
+      if (item.assetId == normalized && item.isDeleted) return true;
+    }
+    return false;
+  }
+
   Future<bool> assetExists(String assetId) async {
-    if (findByAssetId(assetId) != null) return true;
+    if (findByAssetId(assetId) != null || isAssetSoftDeleted(assetId)) {
+      return true;
+    }
     if (!isOnline) return false;
     return _firestoreService.assetExists(_activeOrgId, assetId);
   }
@@ -792,6 +811,81 @@ class EquipmentProvider extends ChangeNotifier {
         assetId: assetId,
         archived: archived,
         actor: actor,
+      );
+    } finally {
+      _isMutating = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> requestEquipmentDeletion({
+    required String assetId,
+    required String reason,
+    required ActorSnapshot actor,
+  }) async {
+    if (!isOnline) {
+      throw StateError(
+        'Internet connection required to request asset deletion.',
+      );
+    }
+    _isMutating = true;
+    notifyListeners();
+    try {
+      await _firestoreService.requestEquipmentDeletion(
+        orgId: _activeOrgId,
+        assetId: assetId,
+        reason: reason,
+        actor: actor,
+      );
+    } finally {
+      _isMutating = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> denyEquipmentDeletion({
+    required String assetId,
+    required ActorSnapshot adminActor,
+    String? reason,
+  }) async {
+    if (!isOnline) {
+      throw StateError(
+        'Internet connection required to deny asset deletion requests.',
+      );
+    }
+    _isMutating = true;
+    notifyListeners();
+    try {
+      await _firestoreService.denyEquipmentDeletion(
+        orgId: _activeOrgId,
+        assetId: assetId,
+        adminActor: adminActor,
+        reason: reason,
+      );
+    } finally {
+      _isMutating = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteEquipment({
+    required String assetId,
+    required ActorSnapshot adminActor,
+    String? reason,
+  }) async {
+    if (!isOnline) {
+      throw StateError(
+        'Internet connection required to delete equipment.',
+      );
+    }
+    _isMutating = true;
+    notifyListeners();
+    try {
+      await _firestoreService.deleteEquipment(
+        orgId: _activeOrgId,
+        assetId: assetId,
+        adminActor: adminActor,
+        reason: reason,
       );
     } finally {
       _isMutating = false;

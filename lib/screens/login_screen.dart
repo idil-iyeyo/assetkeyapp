@@ -48,7 +48,9 @@ class _LoginScreenState extends State<LoginScreen> {
   void _fillDemoCredential([String email = 'tech104@facility.local']) {
     _emailController.text = email;
     _passwordController.text = 'assetkey123';
-    context.read<AuthProvider>().clearError();
+    final auth = context.read<AuthProvider>();
+    auth.clearError();
+    auth.clearInfo();
   }
 
   @override
@@ -133,6 +135,43 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
+                  if (auth.infoMessage != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.accentSoftFill,
+                        borderRadius: AppDimensions.borderRadius,
+                        border: Border.all(
+                          color: AppColors.calibrationOrange.withValues(
+                            alpha: 0.45,
+                          ),
+                          width: AppDimensions.borderWidth,
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.info_outline,
+                            size: 18,
+                            color: AppColors.calibrationOrangeText,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              auth.infoMessage!,
+                              style: AppTypography.mono(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.calibrationOrangeText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   if (auth.errorMessage != null) ...[
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -190,8 +229,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               textInputAction: TextInputAction.next,
                               autocorrect: false,
                               autofillHints: const [AutofillHints.email],
-                              onChanged: (_) =>
-                                  context.read<AuthProvider>().clearError(),
+                              onChanged: (_) {
+                                final a = context.read<AuthProvider>();
+                                a.clearError();
+                                a.clearInfo();
+                              },
                               style: AppTypography.body(fontSize: 16),
                               decoration: const InputDecoration(
                                 labelText: 'Email Address',
@@ -215,8 +257,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               obscureText: _obscurePassword,
                               textInputAction: TextInputAction.done,
                               autofillHints: const [AutofillHints.password],
-                              onChanged: (_) =>
-                                  context.read<AuthProvider>().clearError(),
+                              onChanged: (_) {
+                                final a = context.read<AuthProvider>();
+                                a.clearError();
+                                a.clearInfo();
+                              },
                               onFieldSubmitted: (_) => _submitSignIn(),
                               style: AppTypography.body(fontSize: 16),
                               decoration: InputDecoration(

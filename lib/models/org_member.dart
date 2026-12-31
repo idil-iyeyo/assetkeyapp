@@ -14,6 +14,8 @@ enum MemberRole {
 
   bool get canManageMembers => this == MemberRole.admin;
   bool get canArchiveEquipment => this == MemberRole.admin;
+  bool get canDeleteEquipmentDirectly => this == MemberRole.admin;
+  bool get canRequestEquipmentDeletion => this == MemberRole.technician;
   bool get canManageEquipment =>
       this == MemberRole.admin || this == MemberRole.technician;
   bool get canLogMaintenance =>
@@ -36,7 +38,9 @@ enum MembershipStatus {
   pending('pending', 'Pending Approval'),
   approved('approved', 'Approved'),
   rejected('rejected', 'Not Approved'),
-  suspended('suspended', 'Suspended');
+  suspended('suspended', 'Suspended'),
+  pendingDeletion('pending_deletion', 'Deletion Pending'),
+  deleted('deleted', 'Deleted');
 
   const MembershipStatus(this.value, this.label);
 
@@ -44,6 +48,11 @@ enum MembershipStatus {
   final String label;
 
   bool get isActiveAccess => this == MembershipStatus.approved;
+  bool get blocksLogin =>
+      this == MembershipStatus.pendingDeletion ||
+      this == MembershipStatus.deleted;
+  bool get isPendingDeletion => this == MembershipStatus.pendingDeletion;
+  bool get isDeleted => this == MembershipStatus.deleted;
 
   /// Defaults to `pending` so unknown/missing values never grant access.
   static MembershipStatus fromString(String? raw) {
@@ -52,6 +61,8 @@ enum MembershipStatus {
       'approved' => MembershipStatus.approved,
       'rejected' => MembershipStatus.rejected,
       'suspended' => MembershipStatus.suspended,
+      'pending_deletion' => MembershipStatus.pendingDeletion,
+      'deleted' => MembershipStatus.deleted,
       _ => MembershipStatus.pending,
     };
   }
@@ -117,6 +128,11 @@ class OrgMember {
     this.reviewedByUid,
     this.reviewedByName,
     this.statusReason,
+    this.deletionRequestedAt,
+    this.deletionRequestReason,
+    this.deletedAt,
+    this.deletedByUid,
+    this.deletedByName,
     this.schemaVersion = AppConfig.schemaVersion,
   });
 
@@ -132,6 +148,11 @@ class OrgMember {
   final String? reviewedByUid;
   final String? reviewedByName;
   final String? statusReason;
+  final DateTime? deletionRequestedAt;
+  final String? deletionRequestReason;
+  final DateTime? deletedAt;
+  final String? deletedByUid;
+  final String? deletedByName;
   final int schemaVersion;
 
   bool get isApproved => status == MembershipStatus.approved;
@@ -183,6 +204,13 @@ class OrgMember {
       'reviewedByUid': reviewedByUid,
       'reviewedByName': reviewedByName,
       'statusReason': statusReason,
+      if (deletionRequestedAt != null)
+        'deletionRequestedAt': deletionRequestedAt!.toIso8601String(),
+      if (deletionRequestReason != null)
+        'deletionRequestReason': deletionRequestReason,
+      if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
+      if (deletedByUid != null) 'deletedByUid': deletedByUid,
+      if (deletedByName != null) 'deletedByName': deletedByName,
       'schemaVersion': schemaVersion,
     };
   }
@@ -201,6 +229,12 @@ class OrgMember {
     String? reviewedByName,
     String? statusReason,
     bool clearStatusReason = false,
+    DateTime? deletionRequestedAt,
+    String? deletionRequestReason,
+    bool clearDeletionRequest = false,
+    DateTime? deletedAt,
+    String? deletedByUid,
+    String? deletedByName,
     int? schemaVersion,
   }) {
     return OrgMember(
@@ -218,6 +252,15 @@ class OrgMember {
       statusReason: clearStatusReason
           ? null
           : (statusReason ?? this.statusReason),
+      deletionRequestedAt: clearDeletionRequest
+          ? null
+          : (deletionRequestedAt ?? this.deletionRequestedAt),
+      deletionRequestReason: clearDeletionRequest
+          ? null
+          : (deletionRequestReason ?? this.deletionRequestReason),
+      deletedAt: deletedAt ?? this.deletedAt,
+      deletedByUid: deletedByUid ?? this.deletedByUid,
+      deletedByName: deletedByName ?? this.deletedByName,
       schemaVersion: schemaVersion ?? this.schemaVersion,
     );
   }
@@ -242,6 +285,11 @@ class OrgMember {
       reviewedByUid: map['reviewedByUid'] as String?,
       reviewedByName: map['reviewedByName'] as String?,
       statusReason: map['statusReason'] as String?,
+      deletionRequestedAt: _parseTimestamp(map['deletionRequestedAt']),
+      deletionRequestReason: map['deletionRequestReason'] as String?,
+      deletedAt: _parseTimestamp(map['deletedAt']),
+      deletedByUid: map['deletedByUid'] as String?,
+      deletedByName: map['deletedByName'] as String?,
       schemaVersion:
           (map['schemaVersion'] as num?)?.toInt() ?? AppConfig.schemaVersion,
     );

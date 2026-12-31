@@ -561,6 +561,207 @@ class FirestoreService {
         });
   }
 
+  Future<OrgMember?> getMember(String orgId, String uid) async {
+    if (_useLocalFallback) {
+      return _localOrgMembers(orgId)[uid];
+    }
+    final doc = await _membersRef(orgId).doc(uid).get();
+    if (!doc.exists || doc.data() == null) return null;
+    return OrgMember.fromMap(doc.data()!, uid: doc.id, orgId: orgId);
+  }
+
+  Future<int> countApprovedAdmins(String orgId) async {
+    if (_useLocalFallback) {
+      return _localOrgMembers(orgId).values
+          .where(
+            (m) =>
+                m.status == MembershipStatus.approved &&
+                m.role == MemberRole.admin,
+          )
+          .length;
+    }
+    final snapshot = await _membersRef(orgId)
+        .where('status', isEqualTo: MembershipStatus.approved.value)
+        .get();
+    return snapshot.docs
+        .where((doc) => doc.data()['role'] == MemberRole.admin.value)
+        .length;
+  }
+
+  /// Self-initiated account deletion request transitioning `approved` ->
+  /// `pending_deletion` (suspended). Blocks sole-admin lockout.
+  Future<void> requestAccountDeletion({
+    required String orgId,
+    required String uid,
+    String? reason,
+  }) async {
+    final cleanReason = reason?.trim();
+    final reasonValue =
+        cleanReason != null && cleanReason.isNotEmpty ? cleanReason : null;
+    if (reasonValue != null &&
+        reasonValue.length > AppConfig.maxDeletionReasonLength) {
+      throw ArgumentError(
+        'Reason must be at most ${AppConfig.maxDeletionReasonLength} characters.',
+      );
+    }
+
+    final member = await getMember(orgId, uid);
+    if (member == null) {
+      throw StateError('Member "$uid" not found.');
+    }
+    if (member.status != MembershipStatus.approved) {
+      throw StateError('Only approved accounts can request deletion.');
+    }
+    if (member.role == MemberRole.admin) {
+      final adminCount = await countApprovedAdmins(orgId);
+      if (adminCount <= 1) {
+        throw StateError(
+          'SOLE_ADMIN_BLOCKED: Promote another administrator before requesting account deletion.',
+        );
+      }
+    }
+
+    if (_useLocalFallback) {
+      _localOrgMembers(orgId)[uid] = member.copyWith(
+        status: MembershipStatus.pendingDeletion,
+        deletionRequestedAt: DateTime.now(),
+        deletionRequestReason: reasonValue,
+      );
+      _notifyLocalListeners();
+      return;
+    }
+
+    await _membersRef(orgId).doc(uid).update(<String, dynamic>{
+      'status': MembershipStatus.pendingDeletion.value,
+      'deletionRequestedAt': FieldValue.serverTimestamp(),
+      'deletionRequestReason': reasonValue,
+    });
+  }
+
+  /// Admin-only approval of a pending deletion request. Permanently marks the
+  /// account `deleted` while retaining the full record and audit metadata.
+  Future<void> approveAccountDeletion({
+    required String orgId,
+    required String targetUid,
+    required OrgMember adminActor,
+    String? statusReason,
+  }) async {
+    if (!adminActor.isAdmin) {
+      throw StateError('Only approved organization admins can delete members.');
+    }
+    if (targetUid == adminActor.uid) {
+      throw StateError('Admins cannot self-delete their own account.');
+    }
+
+    final cleanReason = statusReason?.trim();
+    final reasonValue =
+        cleanReason != null && cleanReason.isNotEmpty ? cleanReason : null;
+    if (reasonValue != null &&
+        reasonValue.length > AppConfig.maxStatusReasonLength) {
+      throw ArgumentError(
+        'Reason must be at most ${AppConfig.maxStatusReasonLength} characters.',
+      );
+    }
+
+    final target = await getMember(orgId, targetUid);
+    if (target == null) {
+      throw StateError('Member "$targetUid" not found.');
+    }
+    if (target.status != MembershipStatus.pendingDeletion) {
+      throw StateError(
+        'Only accounts pending deletion can be approved for deletion.',
+      );
+    }
+
+    if (_useLocalFallback) {
+      final now = DateTime.now();
+      _localOrgMembers(orgId)[targetUid] = target.copyWith(
+        status: MembershipStatus.deleted,
+        deletedAt: now,
+        deletedByUid: adminActor.uid,
+        deletedByName: adminActor.fullName,
+        reviewedAt: now,
+        reviewedByUid: adminActor.uid,
+        reviewedByName: adminActor.fullName,
+        statusReason: reasonValue,
+        clearStatusReason: reasonValue == null,
+      );
+      _notifyLocalListeners();
+      return;
+    }
+
+    await _membersRef(orgId).doc(targetUid).update(<String, dynamic>{
+      'status': MembershipStatus.deleted.value,
+      'deletedAt': FieldValue.serverTimestamp(),
+      'deletedByUid': adminActor.uid,
+      'deletedByName': adminActor.fullName,
+      'reviewedAt': FieldValue.serverTimestamp(),
+      'reviewedByUid': adminActor.uid,
+      'reviewedByName': adminActor.fullName,
+      'statusReason': reasonValue,
+    });
+  }
+
+  /// Admin-only decline of a pending deletion request. Cleanly restores the
+  /// member to `approved` with their exact original role.
+  Future<void> declineAccountDeletion({
+    required String orgId,
+    required String targetUid,
+    required OrgMember adminActor,
+    String? statusReason,
+  }) async {
+    if (!adminActor.isAdmin) {
+      throw StateError('Only approved organization admins can review members.');
+    }
+    if (targetUid == adminActor.uid) {
+      throw StateError('Admins cannot review their own deletion request.');
+    }
+
+    final cleanReason = statusReason?.trim();
+    final reasonValue =
+        cleanReason != null && cleanReason.isNotEmpty ? cleanReason : null;
+    if (reasonValue != null &&
+        reasonValue.length > AppConfig.maxStatusReasonLength) {
+      throw ArgumentError(
+        'Reason must be at most ${AppConfig.maxStatusReasonLength} characters.',
+      );
+    }
+
+    final target = await getMember(orgId, targetUid);
+    if (target == null) {
+      throw StateError('Member "$targetUid" not found.');
+    }
+    if (target.status != MembershipStatus.pendingDeletion) {
+      throw StateError(
+        'Only accounts pending deletion can be declined and restored.',
+      );
+    }
+
+    if (_useLocalFallback) {
+      _localOrgMembers(orgId)[targetUid] = target.copyWith(
+        status: MembershipStatus.approved,
+        clearDeletionRequest: true,
+        reviewedAt: DateTime.now(),
+        reviewedByUid: adminActor.uid,
+        reviewedByName: adminActor.fullName,
+        statusReason: reasonValue,
+        clearStatusReason: reasonValue == null,
+      );
+      _notifyLocalListeners();
+      return;
+    }
+
+    await _membersRef(orgId).doc(targetUid).update(<String, dynamic>{
+      'status': MembershipStatus.approved.value,
+      'deletionRequestedAt': null,
+      'deletionRequestReason': null,
+      'reviewedAt': FieldValue.serverTimestamp(),
+      'reviewedByUid': adminActor.uid,
+      'reviewedByName': adminActor.fullName,
+      'statusReason': reasonValue,
+    });
+  }
+
   /// Admin-only update approving, rejecting, suspending, reactivating, or
   /// changing a worker's role. Guards against admin self-demotion/self-lockout.
   Future<void> reviewMember({
@@ -573,6 +774,12 @@ class FirestoreService {
   }) async {
     if (!adminActor.isAdmin) {
       throw StateError('Only approved organization admins can review members.');
+    }
+    if (newStatus == MembershipStatus.pendingDeletion ||
+        newStatus == MembershipStatus.deleted) {
+      throw StateError(
+        'Use requestAccountDeletion/approveAccountDeletion for deletion transitions.',
+      );
     }
     if (targetUid == adminActor.uid &&
         (newRole != MemberRole.admin ||
@@ -595,6 +802,14 @@ class FirestoreService {
       final target = members[targetUid];
       if (target == null) {
         throw StateError('Member "$targetUid" not found.');
+      }
+      if (target.status == MembershipStatus.deleted) {
+        throw StateError('Deleted accounts cannot be modified.');
+      }
+      if (target.status == MembershipStatus.pendingDeletion) {
+        throw StateError(
+          'Use approveAccountDeletion or declineAccountDeletion for pending deletion requests.',
+        );
       }
       members[targetUid] = target.copyWith(
         role: newRole,
@@ -1131,6 +1346,351 @@ class FirestoreService {
     await batch.commit();
   }
 
+  /// Technician-only request flagging an asset for deletion with a mandatory
+  /// brief description. Asset remains active and inspectable until reviewed.
+  Future<void> requestEquipmentDeletion({
+    required String orgId,
+    required String assetId,
+    required String reason,
+    required ActorSnapshot actor,
+  }) async {
+    if (!actor.role.canRequestEquipmentDeletion) {
+      throw StateError(
+        'Only technicians can submit asset deletion requests.',
+      );
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty ||
+        cleanReason.length > AppConfig.maxDeletionReasonLength) {
+      throw ArgumentError(
+        'Deletion description must be 1–${AppConfig.maxDeletionReasonLength} characters.',
+      );
+    }
+
+    final normalizedId = Equipment.normalizeAssetId(assetId);
+    final existing = await getEquipmentById(orgId, normalizedId);
+    if (existing == null) {
+      throw StateError('Asset "$normalizedId" not found.');
+    }
+    if (existing.isDeleted) {
+      throw StateError('Asset "$normalizedId" has already been deleted.');
+    }
+    if (existing.hasPendingDeletionRequest) {
+      throw StateError(
+        'A deletion request is already pending for "$normalizedId".',
+      );
+    }
+
+    final now = DateTime.now();
+    final logNote = 'Deletion requested: $cleanReason';
+
+    if (_useLocalFallback) {
+      _localOrgEquipment(orgId)[normalizedId] = existing.copyWith(
+        deletionRequestStatus: 'pending',
+        deletionRequestedAt: now,
+        deletionRequestedByUid: actor.uid,
+        deletionRequestedByName: actor.fullName,
+        deletionRequestedByStaffId: actor.staffId,
+        deletionRequestReason: cleanReason,
+        lastInspectedAt: now,
+        updatedByUid: actor.uid,
+        updatedByName: actor.fullName,
+        updatedByStaffId: actor.staffId,
+        updatedByRole: actor.role,
+      );
+      _localLogSequence++;
+      _localOrgLogs(orgId).insert(
+        0,
+        MaintenanceLog(
+          logId: 'LOG-$_localLogSequence',
+          orgId: orgId,
+          assetId: normalizedId,
+          equipmentName: existing.name,
+          actionType: MaintenanceActionType.deletionRequested,
+          previousStatus: existing.status,
+          newStatus: existing.status,
+          note: logNote,
+          performedByUid: actor.uid,
+          performedByName: actor.fullName,
+          performedByStaffId: actor.staffId,
+          performedByRole: actor.role,
+          createdAt: now,
+        ),
+      );
+      _notifyLocalListeners();
+      return;
+    }
+
+    final batch = _firestore.batch();
+    final equipmentDoc = _equipmentRef(orgId).doc(normalizedId);
+    final logDoc = _logsRef(orgId).doc();
+
+    batch.update(equipmentDoc, <String, dynamic>{
+      'deletionRequestStatus': 'pending',
+      'deletionRequestedAt': FieldValue.serverTimestamp(),
+      'deletionRequestedByUid': actor.uid,
+      'deletionRequestedByName': actor.fullName,
+      'deletionRequestedByStaffId': actor.staffId,
+      'deletionRequestReason': cleanReason,
+      'lastInspectedAt': FieldValue.serverTimestamp(),
+      'updatedByUid': actor.uid,
+      'updatedByName': actor.fullName,
+      'updatedByStaffId': actor.staffId,
+      'updatedByRole': actor.role.value,
+    });
+
+    batch.set(
+      logDoc,
+      MaintenanceLog(
+        logId: logDoc.id,
+        orgId: orgId,
+        assetId: normalizedId,
+        equipmentName: existing.name,
+        actionType: MaintenanceActionType.deletionRequested,
+        previousStatus: existing.status,
+        newStatus: existing.status,
+        note: logNote,
+        performedByUid: actor.uid,
+        performedByName: actor.fullName,
+        performedByStaffId: actor.staffId,
+        performedByRole: actor.role,
+        createdAt: now,
+      ).toMap(useServerTimestamp: true),
+    );
+
+    await batch.commit();
+  }
+
+  /// Admin-only denial of a technician's pending asset deletion request.
+  /// Clears request fields and logs an immutable `deletion_denied` entry.
+  Future<void> denyEquipmentDeletion({
+    required String orgId,
+    required String assetId,
+    required ActorSnapshot adminActor,
+    String? reason,
+  }) async {
+    if (!adminActor.role.canDeleteEquipmentDirectly) {
+      throw StateError('Only admins can deny asset deletion requests.');
+    }
+    final cleanReason = reason?.trim();
+    if (cleanReason != null &&
+        cleanReason.length > AppConfig.maxDeletionReasonLength) {
+      throw ArgumentError(
+        'Reason must be at most ${AppConfig.maxDeletionReasonLength} characters.',
+      );
+    }
+
+    final normalizedId = Equipment.normalizeAssetId(assetId);
+    final existing = await getEquipmentById(orgId, normalizedId);
+    if (existing == null) {
+      throw StateError('Asset "$normalizedId" not found.');
+    }
+    if (existing.isDeleted) {
+      throw StateError('Asset "$normalizedId" has already been deleted.');
+    }
+    if (!existing.hasPendingDeletionRequest) {
+      throw StateError('No pending deletion request exists for "$normalizedId".');
+    }
+
+    final now = DateTime.now();
+    final logNote = (cleanReason != null && cleanReason.isNotEmpty)
+        ? 'Deletion request denied by administrator: $cleanReason'
+        : 'Deletion request denied by administrator.';
+
+    if (_useLocalFallback) {
+      _localOrgEquipment(orgId)[normalizedId] = existing.copyWith(
+        clearDeletionRequest: true,
+        lastInspectedAt: now,
+        updatedByUid: adminActor.uid,
+        updatedByName: adminActor.fullName,
+        updatedByStaffId: adminActor.staffId,
+        updatedByRole: adminActor.role,
+      );
+      _localLogSequence++;
+      _localOrgLogs(orgId).insert(
+        0,
+        MaintenanceLog(
+          logId: 'LOG-$_localLogSequence',
+          orgId: orgId,
+          assetId: normalizedId,
+          equipmentName: existing.name,
+          actionType: MaintenanceActionType.deletionDenied,
+          previousStatus: existing.status,
+          newStatus: existing.status,
+          note: logNote,
+          performedByUid: adminActor.uid,
+          performedByName: adminActor.fullName,
+          performedByStaffId: adminActor.staffId,
+          performedByRole: adminActor.role,
+          createdAt: now,
+        ),
+      );
+      _notifyLocalListeners();
+      return;
+    }
+
+    final batch = _firestore.batch();
+    final equipmentDoc = _equipmentRef(orgId).doc(normalizedId);
+    final logDoc = _logsRef(orgId).doc();
+
+    batch.update(equipmentDoc, <String, dynamic>{
+      'deletionRequestStatus': null,
+      'deletionRequestedAt': null,
+      'deletionRequestedByUid': null,
+      'deletionRequestedByName': null,
+      'deletionRequestedByStaffId': null,
+      'deletionRequestReason': null,
+      'lastInspectedAt': FieldValue.serverTimestamp(),
+      'updatedByUid': adminActor.uid,
+      'updatedByName': adminActor.fullName,
+      'updatedByStaffId': adminActor.staffId,
+      'updatedByRole': adminActor.role.value,
+    });
+
+    batch.set(
+      logDoc,
+      MaintenanceLog(
+        logId: logDoc.id,
+        orgId: orgId,
+        assetId: normalizedId,
+        equipmentName: existing.name,
+        actionType: MaintenanceActionType.deletionDenied,
+        previousStatus: existing.status,
+        newStatus: existing.status,
+        note: logNote,
+        performedByUid: adminActor.uid,
+        performedByName: adminActor.fullName,
+        performedByStaffId: adminActor.staffId,
+        performedByRole: adminActor.role,
+        createdAt: now,
+      ).toMap(useServerTimestamp: true),
+    );
+
+    await batch.commit();
+  }
+
+  /// Admin-only soft delete (direct or approving a pending technician request).
+  /// Hides the asset from the app while permanently retaining the document and
+  /// immutable audit trail in Firestore to prevent insider sabotage.
+  Future<void> deleteEquipment({
+    required String orgId,
+    required String assetId,
+    required ActorSnapshot adminActor,
+    String? reason,
+  }) async {
+    if (!adminActor.role.canDeleteEquipmentDirectly) {
+      throw StateError('Only admins can delete equipment.');
+    }
+    final cleanReason = reason?.trim();
+    if (cleanReason != null &&
+        cleanReason.length > AppConfig.maxDeletionReasonLength) {
+      throw ArgumentError(
+        'Reason must be at most ${AppConfig.maxDeletionReasonLength} characters.',
+      );
+    }
+
+    final normalizedId = Equipment.normalizeAssetId(assetId);
+    final existing = await getEquipmentById(orgId, normalizedId);
+    if (existing == null) {
+      throw StateError('Asset "$normalizedId" not found.');
+    }
+    if (existing.isDeleted) {
+      throw StateError('Asset "$normalizedId" has already been deleted.');
+    }
+
+    final wasRequested = existing.hasPendingDeletionRequest;
+    final effectiveReason = (cleanReason != null && cleanReason.isNotEmpty)
+        ? cleanReason
+        : (wasRequested &&
+                  existing.deletionRequestReason?.trim().isNotEmpty == true
+              ? existing.deletionRequestReason!.trim()
+              : 'Deleted by administrator.');
+    final logNote = wasRequested
+        ? 'Deletion approved (requested by ${existing.deletionRequestedByName ?? 'Technician'} · ${existing.deletionRequestedByStaffId ?? 'UNASSIGNED'}): $effectiveReason'
+        : 'Deleted by administrator: $effectiveReason';
+
+    final now = DateTime.now();
+
+    if (_useLocalFallback) {
+      _localOrgEquipment(orgId)[normalizedId] = existing.copyWith(
+        isDeleted: true,
+        deletedAt: now,
+        deletedByUid: adminActor.uid,
+        deletedByName: adminActor.fullName,
+        deletedByStaffId: adminActor.staffId,
+        deletionReason: effectiveReason,
+        deletionRequestStatus: wasRequested ? 'approved' : null,
+        lastInspectedAt: now,
+        updatedByUid: adminActor.uid,
+        updatedByName: adminActor.fullName,
+        updatedByStaffId: adminActor.staffId,
+        updatedByRole: adminActor.role,
+      );
+      _localLogSequence++;
+      _localOrgLogs(orgId).insert(
+        0,
+        MaintenanceLog(
+          logId: 'LOG-$_localLogSequence',
+          orgId: orgId,
+          assetId: normalizedId,
+          equipmentName: existing.name,
+          actionType: MaintenanceActionType.deleted,
+          previousStatus: existing.status,
+          newStatus: existing.status,
+          note: logNote,
+          performedByUid: adminActor.uid,
+          performedByName: adminActor.fullName,
+          performedByStaffId: adminActor.staffId,
+          performedByRole: adminActor.role,
+          createdAt: now,
+        ),
+      );
+      _notifyLocalListeners();
+      return;
+    }
+
+    final batch = _firestore.batch();
+    final equipmentDoc = _equipmentRef(orgId).doc(normalizedId);
+    final logDoc = _logsRef(orgId).doc();
+
+    final updateData = <String, dynamic>{
+      'isDeleted': true,
+      'deletedAt': FieldValue.serverTimestamp(),
+      'deletedByUid': adminActor.uid,
+      'deletedByName': adminActor.fullName,
+      'deletedByStaffId': adminActor.staffId,
+      'deletionReason': effectiveReason,
+      if (wasRequested) 'deletionRequestStatus': 'approved',
+      'lastInspectedAt': FieldValue.serverTimestamp(),
+      'updatedByUid': adminActor.uid,
+      'updatedByName': adminActor.fullName,
+      'updatedByStaffId': adminActor.staffId,
+      'updatedByRole': adminActor.role.value,
+    };
+    batch.update(equipmentDoc, updateData);
+
+    batch.set(
+      logDoc,
+      MaintenanceLog(
+        logId: logDoc.id,
+        orgId: orgId,
+        assetId: normalizedId,
+        equipmentName: existing.name,
+        actionType: MaintenanceActionType.deleted,
+        previousStatus: existing.status,
+        newStatus: existing.status,
+        note: logNote,
+        performedByUid: adminActor.uid,
+        performedByName: adminActor.fullName,
+        performedByStaffId: adminActor.staffId,
+        performedByRole: adminActor.role,
+        createdAt: now,
+      ).toMap(useServerTimestamp: true),
+    );
+
+    await batch.commit();
+  }
+
   /// Atomically updates `organizations/{orgId}/equipment/{assetId}` and inserts
   /// an immutable document in `organizations/{orgId}/maintenance_logs/{logId}`.
   Future<void> logInspectionAtomic({
@@ -1278,6 +1838,13 @@ class FirestoreService {
       final orgEq = _localOrgEquipment(item.orgId);
       final existing = orgEq[normalizedId];
       if (existing != null) {
+        if (existing.isDeleted) {
+          return SyncItemOutcome.conflict(
+            OfflineConflictReason.duplicateAssetId,
+            errorMessage:
+                'Asset ID "$normalizedId" was previously deleted and is reserved in the audit registry.',
+          );
+        }
         return SyncItemOutcome.conflict(
           OfflineConflictReason.duplicateAssetId,
           serverEquipment: existing,
@@ -1318,13 +1885,21 @@ class FirestoreService {
       ) async {
         final snap = await tx.get(equipmentDoc);
         if (snap.exists && snap.data() != null) {
+          final existingEq = Equipment.fromMap(
+            snap.data()!,
+            docId: snap.id,
+            orgId: item.orgId,
+          );
+          if (existingEq.isDeleted) {
+            return SyncItemOutcome.conflict(
+              OfflineConflictReason.duplicateAssetId,
+              errorMessage:
+                  'Asset ID "$normalizedId" was previously deleted and is reserved in the audit registry.',
+            );
+          }
           return SyncItemOutcome.conflict(
             OfflineConflictReason.duplicateAssetId,
-            serverEquipment: Equipment.fromMap(
-              snap.data()!,
-              docId: snap.id,
-              orgId: item.orgId,
-            ),
+            serverEquipment: existingEq,
             errorMessage:
                 'Asset "$normalizedId" was already registered on the server.',
           );
@@ -1406,6 +1981,12 @@ class FirestoreService {
           errorMessage: 'Asset "$normalizedId" no longer exists on the server.',
         );
       }
+      if (serverEq.isDeleted) {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.targetMissing,
+          errorMessage: 'Asset "$normalizedId" was deleted by an administrator.',
+        );
+      }
       if (serverEq.isArchived && !forceOverride) {
         return SyncItemOutcome.conflict(
           OfflineConflictReason.assetArchived,
@@ -1479,6 +2060,13 @@ class FirestoreService {
           docId: snap.id,
           orgId: item.orgId,
         );
+        if (serverEq.isDeleted) {
+          return SyncItemOutcome.conflict(
+            OfflineConflictReason.targetMissing,
+            errorMessage:
+                'Asset "$normalizedId" was deleted by an administrator.',
+          );
+        }
         if (serverEq.isArchived && !forceOverride) {
           return SyncItemOutcome.conflict(
             OfflineConflictReason.assetArchived,
@@ -1578,6 +2166,12 @@ class FirestoreService {
           errorMessage: 'Asset "$normalizedId" no longer exists on the server.',
         );
       }
+      if (serverEq.isDeleted) {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.targetMissing,
+          errorMessage: 'Asset "$normalizedId" was deleted by an administrator.',
+        );
+      }
 
       _localLogSequence++;
       _localOrgLogs(item.orgId).insert(
@@ -1621,6 +2215,13 @@ class FirestoreService {
           docId: snap.id,
           orgId: item.orgId,
         );
+        if (serverEq.isDeleted) {
+          return SyncItemOutcome.conflict(
+            OfflineConflictReason.targetMissing,
+            errorMessage:
+                'Asset "$normalizedId" was deleted by an administrator.',
+          );
+        }
         tx.set(
           logDoc,
           MaintenanceLog(

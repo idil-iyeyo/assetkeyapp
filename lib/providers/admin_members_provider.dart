@@ -26,6 +26,14 @@ class AdminMembersProvider extends ChangeNotifier {
       .where((m) => m.status == MembershipStatus.pending)
       .toList();
 
+  List<OrgMember> get pendingDeletionMembers => _allMembers
+      .where((m) => m.status == MembershipStatus.pendingDeletion)
+      .toList();
+
+  List<OrgMember> get deletedMembers => _allMembers
+      .where((m) => m.status == MembershipStatus.deleted)
+      .toList();
+
   List<OrgMember> get approvedMembers => _allMembers
       .where((m) => m.status == MembershipStatus.approved)
       .toList();
@@ -34,11 +42,16 @@ class AdminMembersProvider extends ChangeNotifier {
       .where(
         (m) =>
             m.status == MembershipStatus.rejected ||
-            m.status == MembershipStatus.suspended,
+            m.status == MembershipStatus.suspended ||
+            m.status == MembershipStatus.deleted,
       )
       .toList();
 
   int get pendingCount => pendingMembers.length;
+  int get pendingDeletionCount => pendingDeletionMembers.length;
+  int get approvedAdminCount =>
+      approvedMembers.where((m) => m.role == MemberRole.admin).length;
+  int get totalMemberPendingCount => pendingCount + pendingDeletionCount;
 
   bool _isLoading = false;
   bool get isLoading => _isLoading;
@@ -184,6 +197,56 @@ class AdminMembersProvider extends ChangeNotifier {
       return true;
     } catch (e) {
       _errorMessage = 'MEMBER_UPDATE_FAILED: $e';
+      return false;
+    } finally {
+      _isMutating = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> approveAccountDeletion({
+    required String targetUid,
+    required OrgMember adminActor,
+    String? reason,
+  }) async {
+    _isMutating = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _firestoreService.approveAccountDeletion(
+        orgId: _activeOrgId,
+        targetUid: targetUid,
+        adminActor: adminActor,
+        statusReason: reason,
+      );
+      return true;
+    } catch (e) {
+      _errorMessage = 'MEMBER_DELETE_FAILED: $e';
+      return false;
+    } finally {
+      _isMutating = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> declineAccountDeletion({
+    required String targetUid,
+    required OrgMember adminActor,
+    String? reason,
+  }) async {
+    _isMutating = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _firestoreService.declineAccountDeletion(
+        orgId: _activeOrgId,
+        targetUid: targetUid,
+        adminActor: adminActor,
+        statusReason: reason,
+      );
+      return true;
+    } catch (e) {
+      _errorMessage = 'MEMBER_RESTORE_FAILED: $e';
       return false;
     } finally {
       _isMutating = false;

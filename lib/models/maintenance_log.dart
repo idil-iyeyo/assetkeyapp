@@ -8,7 +8,10 @@ enum MaintenanceActionType {
   commissioning('commissioning', 'COMMISSIONED'),
   inspection('inspection', 'INSPECTION'),
   metadataUpdate('metadata_update', 'UPDATED'),
-  offlineNote('offline_note', 'OFFLINE NOTE');
+  offlineNote('offline_note', 'OFFLINE NOTE'),
+  deletionRequested('deletion_requested', 'DELETION REQUESTED'),
+  deletionDenied('deletion_denied', 'DELETION DENIED'),
+  deleted('deleted', 'DELETED');
 
   const MaintenanceActionType(this.value, this.badgeLabel);
 
@@ -21,6 +24,9 @@ enum MaintenanceActionType {
       'commissioning' => MaintenanceActionType.commissioning,
       'metadata_update' => MaintenanceActionType.metadataUpdate,
       'offline_note' => MaintenanceActionType.offlineNote,
+      'deletion_requested' => MaintenanceActionType.deletionRequested,
+      'deletion_denied' => MaintenanceActionType.deletionDenied,
+      'deleted' => MaintenanceActionType.deleted,
       _ => MaintenanceActionType.inspection,
     };
   }

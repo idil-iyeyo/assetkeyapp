@@ -135,9 +135,13 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
       final exists = await equipmentProvider.assetExists(normalizedId);
       if (!mounted) return;
       if (exists) {
+        final isReservedDeleted = equipmentProvider.isAssetSoftDeleted(
+          normalizedId,
+        );
         setState(() {
-          _duplicateError =
-              'DUPLICATE_ASSET_ID: "$normalizedId" already exists in registry.';
+          _duplicateError = isReservedDeleted
+              ? 'RESERVED_ASSET_ID: "$normalizedId" was previously deleted and remains reserved in the audit registry.'
+              : 'DUPLICATE_ASSET_ID: "$normalizedId" already exists in registry.';
         });
         return;
       }

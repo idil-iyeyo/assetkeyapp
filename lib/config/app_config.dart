@@ -14,6 +14,7 @@ abstract final class AppConfig {
   static const int maxRoomLocationLength = 120;
   static const int maxNoteLength = 1000;
   static const int maxStatusReasonLength = 300;
+  static const int maxDeletionReasonLength = 300;
   static const int maxOrgIds = 20;
 
   static final RegExp staffIdPattern = RegExp(r'^[A-Z0-9_-]{2,32}$');

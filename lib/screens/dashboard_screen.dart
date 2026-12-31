@@ -26,7 +26,10 @@ class DashboardScreen extends StatelessWidget {
     final auth = context.watch<AuthProvider>();
     final provider = context.watch<EquipmentProvider>();
     final pendingCount = auth.isAdmin
-        ? context.select<AdminMembersProvider, int>((p) => p.pendingCount)
+        ? context.select<AdminMembersProvider, int>(
+              (p) => p.totalMemberPendingCount,
+            ) +
+            provider.pendingDeletionCount
         : 0;
     final alerts = provider.recentAlerts;
     final recentActivity = provider.recentActivityPreview;

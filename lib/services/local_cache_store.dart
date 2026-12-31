@@ -105,6 +105,11 @@ class LocalCacheStore {
     }
   }
 
+  Future<void> clearOrgMember(String orgId, String uid) async {
+    if (orgId.trim().isEmpty || uid.trim().isEmpty) return;
+    await _removeRaw(_memberKey(orgId, uid));
+  }
+
   // ---------------------------------------------------------------------------
   // Full Equipment Inventory Cache
   // ---------------------------------------------------------------------------

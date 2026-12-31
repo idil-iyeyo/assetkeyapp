@@ -3,12 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:assetkeyapp/config/app_config.dart';
+import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/models/org_member.dart';
 import 'package:assetkeyapp/providers/admin_members_provider.dart';
 import 'package:assetkeyapp/providers/auth_provider.dart';
+import 'package:assetkeyapp/providers/equipment_provider.dart';
+import 'package:assetkeyapp/screens/equipment_details_screen.dart';
 import 'package:assetkeyapp/services/auth_service.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
+import 'package:assetkeyapp/widgets/status_badge.dart';
 
 /// Shared validated dialog allowing Admins to edit a member's Full Name and Staff ID.
 Future<({String fullName, String staffId})?> showEditMemberDetailsDialog({
@@ -27,7 +31,13 @@ Future<({String fullName, String staffId})?> showEditMemberDetailsDialog({
   );
 }
 
-enum _MemberSegment { pending, active, inactive }
+enum _MemberSegment {
+  pending,
+  accountDeletions,
+  assetDeletions,
+  active,
+  inactive,
+}
 
 /// Admin-only Team & Registration Approval console enforcing the 2-stage
 /// verified-worker onboarding flow, role assignment, and live revocation.
@@ -257,12 +267,145 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
     );
   }
 
+  Future<void> _handleApproveAccountDeletion({
+    required OrgMember target,
+    required OrgMember adminActor,
+  }) async {
+    final result = await showDialog<({bool confirmed, String reason})>(
+      context: context,
+      builder: (_) => _ReasonDialog(
+        title: 'Approve Account Deletion?',
+        description:
+            '${target.fullName} (${target.staffId}) will be permanently deleted and blocked from logging in. Their record and maintenance logs will remain retained for audit accountability.',
+        confirmLabel: 'Approve Deletion',
+      ),
+    );
+    if (result == null || !result.confirmed || !mounted) return;
+    final cleanReason = result.reason.trim();
+    final ok = await context.read<AdminMembersProvider>().approveAccountDeletion(
+      targetUid: target.uid,
+      adminActor: adminActor,
+      reason: cleanReason.isEmpty ? null : cleanReason,
+    );
+    if (!mounted || !ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('DELETED // ${target.staffId}')),
+    );
+  }
+
+  Future<void> _handleDeclineAccountDeletion({
+    required OrgMember target,
+    required OrgMember adminActor,
+  }) async {
+    final result = await showDialog<({bool confirmed, String reason})>(
+      context: context,
+      builder: (_) => _ReasonDialog(
+        title: 'Decline & Restore Account?',
+        description:
+            '${target.fullName} (${target.staffId}) will be restored to Approved status with their original ${target.role.label} role and can log back in cleanly.',
+        confirmLabel: 'Decline & Restore',
+        destructive: false,
+      ),
+    );
+    if (result == null || !result.confirmed || !mounted) return;
+    final cleanReason = result.reason.trim();
+    final ok = await context.read<AdminMembersProvider>().declineAccountDeletion(
+      targetUid: target.uid,
+      adminActor: adminActor,
+      reason: cleanReason.isEmpty ? null : cleanReason,
+    );
+    if (!mounted || !ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'RESTORED // ${target.staffId} (${target.role.label.toUpperCase()})',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleApproveAssetDeletion({
+    required Equipment equipment,
+    required OrgMember adminActor,
+  }) async {
+    final result = await showDialog<({bool confirmed, String reason})>(
+      context: context,
+      builder: (_) => _ReasonDialog(
+        title: 'Approve & Delete ${equipment.assetId}?',
+        description:
+            '${equipment.name} will be removed from all app views while retaining its document and audit logs in Firestore.',
+        confirmLabel: 'Approve & Delete',
+        labelText: 'Admin Note (Optional)',
+        hintText: 'Leave blank to keep the technician description...',
+      ),
+    );
+    if (result == null || !result.confirmed || !mounted) return;
+    try {
+      await context.read<EquipmentProvider>().deleteEquipment(
+        assetId: equipment.assetId,
+        adminActor: adminActor.toActorSnapshot(),
+        reason: result.reason.trim().isEmpty ? null : result.reason.trim(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('DELETED // ${equipment.assetId}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('DELETE FAILED: $e'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleDenyAssetDeletion({
+    required Equipment equipment,
+    required OrgMember adminActor,
+  }) async {
+    final result = await showDialog<({bool confirmed, String reason})>(
+      context: context,
+      builder: (_) => _ReasonDialog(
+        title: 'Deny Deletion Request?',
+        description:
+            '${equipment.assetId} (${equipment.name}) will stay active and the pending deletion request flag will be cleared.',
+        confirmLabel: 'Deny Request',
+        destructive: false,
+        labelText: 'Denial Note (Optional)',
+        hintText: 'Explain why this asset is being kept...',
+      ),
+    );
+    if (result == null || !result.confirmed || !mounted) return;
+    try {
+      await context.read<EquipmentProvider>().denyEquipmentDeletion(
+        assetId: equipment.assetId,
+        adminActor: adminActor.toActorSnapshot(),
+        reason: result.reason.trim().isEmpty ? null : result.reason.trim(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('DELETION DENIED // ${equipment.assetId}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.brokenText,
+          content: Text('DENY FAILED: $e'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final isOnline = auth.isOnline;
     final adminActor = auth.currentMembership;
     final membersProvider = context.watch<AdminMembersProvider>();
+    final equipmentProvider = context.watch<EquipmentProvider>();
 
     if (!auth.isAdmin || adminActor == null) {
       return Scaffold(
@@ -286,11 +429,15 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
     }
 
     final pending = membersProvider.pendingMembers;
+    final accountDeletions = membersProvider.pendingDeletionMembers;
+    final assetDeletions = equipmentProvider.pendingDeletionEquipment;
     final active = membersProvider.approvedMembers;
     final inactive = membersProvider.inactiveMembers;
 
     final displayed = switch (_segment) {
       _MemberSegment.pending => pending,
+      _MemberSegment.accountDeletions => accountDeletions,
+      _MemberSegment.assetDeletions => const <OrgMember>[],
       _MemberSegment.active => active,
       _MemberSegment.inactive => inactive,
     };
@@ -325,6 +472,22 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                         selected: _segment == _MemberSegment.pending,
                         onTap: () =>
                             setState(() => _segment = _MemberSegment.pending),
+                      ),
+                      const SizedBox(width: 8),
+                      _SegmentChip(
+                        label: 'Account Deletions (${accountDeletions.length})',
+                        selected: _segment == _MemberSegment.accountDeletions,
+                        onTap: () => setState(
+                          () => _segment = _MemberSegment.accountDeletions,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _SegmentChip(
+                        label: 'Asset Deletions (${assetDeletions.length})',
+                        selected: _segment == _MemberSegment.assetDeletions,
+                        onTap: () => setState(
+                          () => _segment = _MemberSegment.assetDeletions,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       _SegmentChip(
@@ -398,7 +561,77 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
               ),
             ),
           Expanded(
-            child: membersProvider.isLoading
+            child: _segment == _MemberSegment.assetDeletions
+                ? (assetDeletions.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Container(
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                color: AppColors.cardSurface,
+                                borderRadius: AppDimensions.borderRadius,
+                                border: Border.all(
+                                  color: AppColors.hairlineBorder,
+                                  width: AppDimensions.borderWidth,
+                                ),
+                              ),
+                              child: Text(
+                                'NO PENDING ASSET DELETION REQUESTS',
+                                textAlign: TextAlign.center,
+                                style: AppTypography.mono(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.secondaryText,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 760),
+                            child: ListView.separated(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: assetDeletions.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 10),
+                              itemBuilder: (context, index) {
+                                final eq = assetDeletions[index];
+                                return _AssetDeletionRequestCard(
+                                  equipment: eq,
+                                  isMutating:
+                                      equipmentProvider.isMutating || !isOnline,
+                                  timestampText: eq.deletionRequestedAt != null
+                                      ? _timestampFormat.format(
+                                          eq.deletionRequestedAt!,
+                                        )
+                                      : _timestampFormat.format(
+                                          eq.lastInspectedAt,
+                                        ),
+                                  onView: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => EquipmentDetailsScreen(
+                                          assetId: eq.assetId,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  onApprove: () => _handleApproveAssetDeletion(
+                                    equipment: eq,
+                                    adminActor: adminActor,
+                                  ),
+                                  onDeny: () => _handleDenyAssetDeletion(
+                                    equipment: eq,
+                                    adminActor: adminActor,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ))
+                : membersProvider.isLoading
                 ? const Center(
                     child: CircularProgressIndicator(
                       color: AppColors.primarySlate,
@@ -422,9 +655,13 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                           switch (_segment) {
                             _MemberSegment.pending =>
                               'NO PENDING REGISTRATION REQUESTS',
+                            _MemberSegment.accountDeletions =>
+                              'NO PENDING ACCOUNT DELETION REQUESTS',
+                            _MemberSegment.assetDeletions =>
+                              'NO PENDING ASSET DELETION REQUESTS',
                             _MemberSegment.active => 'NO ACTIVE STAFF FOUND',
                             _MemberSegment.inactive =>
-                              'NO REJECTED OR SUSPENDED ACCOUNTS',
+                              'NO REJECTED, SUSPENDED, OR DELETED ACCOUNTS',
                           },
                           textAlign: TextAlign.center,
                           style: AppTypography.mono(
@@ -447,6 +684,29 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                           final member = displayed[index];
                           final isSelf = member.uid == adminActor.uid;
 
+                          if (_segment == _MemberSegment.accountDeletions) {
+                            return _AccountDeletionCard(
+                              member: member,
+                              isMutating:
+                                  membersProvider.isMutating || !isOnline,
+                              timestampText: member.deletionRequestedAt != null
+                                  ? _timestampFormat.format(
+                                      member.deletionRequestedAt!,
+                                    )
+                                  : _timestampFormat.format(member.requestedAt),
+                              onApproveDelete: () =>
+                                  _handleApproveAccountDeletion(
+                                    target: member,
+                                    adminActor: adminActor,
+                                  ),
+                              onDeclineRestore: () =>
+                                  _handleDeclineAccountDeletion(
+                                    target: member,
+                                    adminActor: adminActor,
+                                  ),
+                            );
+                          }
+
                           return _MemberCard(
                             member: member,
                             isSelf: isSelf,
@@ -454,6 +714,9 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                             timestampText: _timestampFormat.format(
                               member.requestedAt,
                             ),
+                            deletedTimestampText: member.deletedAt != null
+                                ? _timestampFormat.format(member.deletedAt!)
+                                : null,
                             onApprove: () => _showRoleAndApproveDialog(
                               target: member,
                               adminActor: adminActor,
@@ -595,6 +858,7 @@ class _MemberCard extends StatelessWidget {
     required this.isSelf,
     required this.isMutating,
     required this.timestampText,
+    this.deletedTimestampText,
     required this.onApprove,
     required this.onReject,
     required this.onChangeRole,
@@ -607,6 +871,7 @@ class _MemberCard extends StatelessWidget {
   final bool isSelf;
   final bool isMutating;
   final String timestampText;
+  final String? deletedTimestampText;
   final VoidCallback onApprove;
   final VoidCallback onReject;
   final VoidCallback onChangeRole;
@@ -691,14 +956,37 @@ class _MemberCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Requested $timestampText'
-            '${member.reviewedByName != null ? ' · Reviewed by ${member.reviewedByName}' : ''}',
+            member.status == MembershipStatus.deleted
+                ? 'Deleted ${deletedTimestampText ?? timestampText}'
+                      '${member.deletedByName != null ? ' · By ${member.deletedByName}' : ''}'
+                : 'Requested $timestampText'
+                      '${member.reviewedByName != null ? ' · Reviewed by ${member.reviewedByName}' : ''}',
             style: AppTypography.mono(
               fontSize: 11,
               fontWeight: FontWeight.w500,
               color: AppColors.secondaryText,
             ),
           ),
+          if (member.status == MembershipStatus.deleted &&
+              member.deletionRequestReason != null &&
+              member.deletionRequestReason!.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.subtleSurface,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                'User request reason: ${member.deletionRequestReason}',
+                style: AppTypography.body(
+                  fontSize: 12,
+                  color: AppColors.secondaryText,
+                ),
+              ),
+            ),
+          ],
           if (member.statusReason != null &&
               member.statusReason!.trim().isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -721,71 +1009,361 @@ class _MemberCard extends StatelessWidget {
           const SizedBox(height: 12),
           const Divider(),
           const SizedBox(height: 10),
+          if (member.status == MembershipStatus.deleted)
+            Text(
+              'PERMANENTLY DELETED · AUDIT RECORD RETAINED',
+              style: AppTypography.mono(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AppColors.secondaryText,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: isMutating ? null : onEditDetails,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(124, AppDimensions.minIconTarget),
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Edit Details'),
+                ),
+                if (!isSelf && member.status == MembershipStatus.pending) ...[
+                  ElevatedButton.icon(
+                    onPressed: isMutating ? null : onApprove,
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(120, AppDimensions.minIconTarget),
+                    ),
+                    icon: const Icon(Icons.check, size: 18),
+                    label: const Text('Approve'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: isMutating ? null : onReject,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(110, AppDimensions.minIconTarget),
+                      foregroundColor: AppColors.brokenText,
+                      side: BorderSide(
+                        color: AppColors.brokenText.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    icon: const Icon(Icons.close, size: 18),
+                    label: const Text('Reject'),
+                  ),
+                ] else if (!isSelf &&
+                    member.status == MembershipStatus.approved) ...[
+                  OutlinedButton.icon(
+                    onPressed: isMutating ? null : onChangeRole,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(130, AppDimensions.minIconTarget),
+                    ),
+                    icon: const Icon(Icons.badge_outlined, size: 18),
+                    label: const Text('Change Role'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: isMutating ? null : onSuspend,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(120, AppDimensions.minIconTarget),
+                      foregroundColor: AppColors.brokenText,
+                      side: BorderSide(
+                        color: AppColors.brokenText.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    icon: const Icon(Icons.block, size: 18),
+                    label: const Text('Suspend'),
+                  ),
+                ] else if (!isSelf) ...[
+                  ElevatedButton.icon(
+                    onPressed: isMutating ? null : onReactivate,
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(140, AppDimensions.minIconTarget),
+                    ),
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('Reactivate'),
+                  ),
+                ],
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountDeletionCard extends StatelessWidget {
+  const _AccountDeletionCard({
+    required this.member,
+    required this.isMutating,
+    required this.timestampText,
+    required this.onApproveDelete,
+    required this.onDeclineRestore,
+  });
+
+  final OrgMember member;
+  final bool isMutating;
+  final String timestampText;
+  final VoidCallback onApproveDelete;
+  final VoidCallback onDeclineRestore;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.cardSurface,
+        borderRadius: AppDimensions.borderRadius,
+        border: Border.all(
+          color: AppColors.calibrationOrange.withValues(alpha: 0.45),
+          width: AppDimensions.borderWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.subtleSurface,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  member.staffId,
+                  style: AppTypography.mono(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primarySlate,
+                  ),
+                ),
+              ),
+              RoleBadge(role: member.role, compact: true),
+              const _StatusPill(status: MembershipStatus.pendingDeletion),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(member.fullName, style: AppTypography.heading(fontSize: 17)),
+          const SizedBox(height: 4),
+          Text(
+            member.email,
+            style: AppTypography.mono(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Deletion requested $timestampText',
+            style: AppTypography.mono(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          if (member.deletionRequestReason != null &&
+              member.deletionRequestReason!.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.accentSoftFill,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                'Reason: ${member.deletionRequestReason}',
+                style: AppTypography.body(
+                  fontSize: 12,
+                  color: AppColors.calibrationOrangeText,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          const Divider(),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                onPressed: isMutating ? null : onDeclineRestore,
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(150, AppDimensions.minIconTarget),
+                ),
+                icon: const Icon(Icons.restore, size: 18),
+                label: const Text('Decline & Restore'),
+              ),
+              OutlinedButton.icon(
+                onPressed: isMutating ? null : onApproveDelete,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(150, AppDimensions.minIconTarget),
+                  foregroundColor: AppColors.brokenText,
+                  side: BorderSide(
+                    color: AppColors.brokenText.withValues(alpha: 0.45),
+                  ),
+                ),
+                icon: const Icon(Icons.delete_forever_outlined, size: 18),
+                label: const Text('Approve Deletion'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AssetDeletionRequestCard extends StatelessWidget {
+  const _AssetDeletionRequestCard({
+    required this.equipment,
+    required this.isMutating,
+    required this.timestampText,
+    required this.onView,
+    required this.onApprove,
+    required this.onDeny,
+  });
+
+  final Equipment equipment;
+  final bool isMutating;
+  final String timestampText;
+  final VoidCallback onView;
+  final VoidCallback onApprove;
+  final VoidCallback onDeny;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.cardSurface,
+        borderRadius: AppDimensions.borderRadius,
+        border: Border.all(
+          color: AppColors.brokenText.withValues(alpha: 0.35),
+          width: AppDimensions.borderWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.subtleSurface,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  equipment.assetId,
+                  style: AppTypography.mono(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primarySlate,
+                  ),
+                ),
+              ),
+              StatusBadge(status: equipment.status, compact: true),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.brokenFill,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: AppColors.brokenText.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Text(
+                  'DELETION REQUESTED',
+                  style: AppTypography.mono(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.brokenText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(equipment.name, style: AppTypography.heading(fontSize: 17)),
+          const SizedBox(height: 4),
+          Text(
+            equipment.roomLocation,
+            style: AppTypography.body(
+              fontSize: 13,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Requested by ${equipment.deletionRequestedByName ?? 'Technician'}'
+            ' (${equipment.deletionRequestedByStaffId ?? 'UNASSIGNED'}) · $timestampText',
+            style: AppTypography.mono(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          if (equipment.deletionRequestReason != null &&
+              equipment.deletionRequestReason!.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.brokenFill,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                'Description: ${equipment.deletionRequestReason}',
+                style: AppTypography.body(
+                  fontSize: 12,
+                  color: AppColors.brokenText,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          const Divider(),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               OutlinedButton.icon(
-                onPressed: isMutating ? null : onEditDetails,
+                onPressed: onView,
                 style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(124, AppDimensions.minIconTarget),
+                  minimumSize: const Size(116, AppDimensions.minIconTarget),
                 ),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: const Text('Edit Details'),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('View Asset'),
               ),
-              if (!isSelf && member.status == MembershipStatus.pending) ...[
-                ElevatedButton.icon(
-                  onPressed: isMutating ? null : onApprove,
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size(120, AppDimensions.minIconTarget),
-                  ),
-                  icon: const Icon(Icons.check, size: 18),
-                  label: const Text('Approve'),
+              OutlinedButton.icon(
+                onPressed: isMutating ? null : onDeny,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(130, AppDimensions.minIconTarget),
                 ),
-                OutlinedButton.icon(
-                  onPressed: isMutating ? null : onReject,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(110, AppDimensions.minIconTarget),
-                    foregroundColor: AppColors.brokenText,
-                    side: BorderSide(
-                      color: AppColors.brokenText.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  icon: const Icon(Icons.close, size: 18),
-                  label: const Text('Reject'),
+                icon: const Icon(Icons.close, size: 18),
+                label: const Text('Deny Request'),
+              ),
+              ElevatedButton.icon(
+                onPressed: isMutating ? null : onApprove,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.brokenText,
+                  minimumSize: const Size(150, AppDimensions.minIconTarget),
                 ),
-              ] else if (!isSelf &&
-                  member.status == MembershipStatus.approved) ...[
-                OutlinedButton.icon(
-                  onPressed: isMutating ? null : onChangeRole,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(130, AppDimensions.minIconTarget),
-                  ),
-                  icon: const Icon(Icons.badge_outlined, size: 18),
-                  label: const Text('Change Role'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isMutating ? null : onSuspend,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(120, AppDimensions.minIconTarget),
-                    foregroundColor: AppColors.brokenText,
-                    side: BorderSide(
-                      color: AppColors.brokenText.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  icon: const Icon(Icons.block, size: 18),
-                  label: const Text('Suspend'),
-                ),
-              ] else if (!isSelf) ...[
-                ElevatedButton.icon(
-                  onPressed: isMutating ? null : onReactivate,
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size(140, AppDimensions.minIconTarget),
-                  ),
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('Reactivate'),
-                ),
-              ],
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Approve & Delete'),
+              ),
             ],
           ),
         ],
@@ -806,12 +1384,17 @@ class _StatusPill extends StatelessWidget {
         AppColors.needsServiceFill,
         AppColors.needsServiceText,
       ),
+      MembershipStatus.pendingDeletion => (
+        AppColors.accentSoftFill,
+        AppColors.calibrationOrangeText,
+      ),
       MembershipStatus.approved => (
         AppColors.workingFill,
         AppColors.workingText,
       ),
       MembershipStatus.rejected ||
-      MembershipStatus.suspended => (
+      MembershipStatus.suspended ||
+      MembershipStatus.deleted => (
         AppColors.brokenFill,
         AppColors.brokenText,
       ),
@@ -825,7 +1408,9 @@ class _StatusPill extends StatelessWidget {
         border: Border.all(color: text.withValues(alpha: 0.25)),
       ),
       child: Text(
-        status.value.toUpperCase(),
+        status == MembershipStatus.pendingDeletion
+            ? 'DELETION PENDING'
+            : status.value.toUpperCase(),
         style: AppTypography.mono(
           fontSize: 10,
           fontWeight: FontWeight.w700,
@@ -841,11 +1426,17 @@ class _ReasonDialog extends StatefulWidget {
     required this.title,
     required this.description,
     required this.confirmLabel,
+    this.destructive = true,
+    this.labelText = 'Reason (Optional)',
+    this.hintText = 'Add context shown to the worker...',
   });
 
   final String title;
   final String description;
   final String confirmLabel;
+  final bool destructive;
+  final String labelText;
+  final String hintText;
 
   @override
   State<_ReasonDialog> createState() => _ReasonDialogState();
@@ -879,9 +1470,9 @@ class _ReasonDialogState extends State<_ReasonDialog> {
               maxLength: AppConfig.maxStatusReasonLength,
               maxLines: 3,
               style: AppTypography.body(fontSize: 16),
-              decoration: const InputDecoration(
-                labelText: 'Reason (Optional)',
-                hintText: 'Add context shown to the worker...',
+              decoration: InputDecoration(
+                labelText: widget.labelText,
+                hintText: widget.hintText,
               ),
             ),
           ],
@@ -894,7 +1485,11 @@ class _ReasonDialogState extends State<_ReasonDialog> {
           child: const Text('Cancel'),
         ),
         TextButton(
-          style: TextButton.styleFrom(foregroundColor: AppColors.brokenText),
+          style: TextButton.styleFrom(
+            foregroundColor: widget.destructive
+                ? AppColors.brokenText
+                : AppColors.primarySlate,
+          ),
           onPressed: () => Navigator.of(
             context,
           ).pop((confirmed: true, reason: _controller.text)),

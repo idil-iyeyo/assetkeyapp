@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
+import 'package:assetkeyapp/models/org_member.dart';
 import 'package:assetkeyapp/services/connectivity_service.dart';
 import 'package:assetkeyapp/services/firestore_service.dart';
 import 'package:assetkeyapp/services/local_cache_store.dart';
@@ -62,6 +63,7 @@ class AuthService {
       <String, _LocalCredentialRecord>{};
   AuthSession? _currentLocalSession;
   Completer<void>? _registrationGate;
+  Completer<void>? _signInGate;
   int _verificationEmailsSentCount = 0;
 
   /// Number of verification emails sent in this session (used by sandbox tests).
@@ -234,9 +236,13 @@ class AuthService {
 
     return FirebaseAuth.instance.userChanges().asyncMap((firebaseUser) async {
       if (firebaseUser == null) return null;
-      final gate = _registrationGate;
-      if (gate != null) {
-        await gate.future;
+      final regGate = _registrationGate;
+      if (regGate != null) {
+        await regGate.future;
+      }
+      final signInGate = _signInGate;
+      if (signInGate != null) {
+        await signInGate.future;
       }
       final current = FirebaseAuth.instance.currentUser;
       if (current == null) return null;
@@ -249,6 +255,38 @@ class AuthService {
         activeOrgId: profile.activeOrgId,
       );
     });
+  }
+
+  Future<void> _rejectIfDeletionBlocked({
+    required String orgId,
+    required String uid,
+    required bool signOutFirebase,
+  }) async {
+    OrgMember? member;
+    if (_useLocalFallback || _connectivityService.isOnline) {
+      try {
+        member = await _firestoreService.getMember(orgId, uid);
+      } catch (_) {
+        member = _localCacheStore.readOrgMember(orgId, uid);
+      }
+    } else {
+      member = _localCacheStore.readOrgMember(orgId, uid);
+    }
+
+    if (member == null || !member.status.blocksLogin) return;
+
+    await _localCacheStore.clearOrgMember(orgId, uid);
+    if (signOutFirebase) {
+      await FirebaseAuth.instance.signOut();
+    }
+    if (member.status == MembershipStatus.pendingDeletion) {
+      throw const AuthException(
+        'ACCOUNT_SUSPENDED: Your account is suspended pending administrator deletion approval.',
+      );
+    }
+    throw const AuthException(
+      'ACCOUNT_DELETED: This account has been permanently deleted by an administrator.',
+    );
   }
 
   Future<AuthSession> signIn({
@@ -264,6 +302,11 @@ class AuthService {
           'AUTH_FAILED: Invalid email or password credential.',
         );
       }
+      await _rejectIfDeletionBlocked(
+        orgId: record.user.activeOrgId,
+        uid: record.user.uid,
+        signOutFirebase: false,
+      );
       final session = _buildLocalSession(record);
       _currentLocalSession = session;
       await _localCacheStore.saveUserProfile(record.user);
@@ -271,6 +314,8 @@ class AuthService {
       return session;
     }
 
+    final gate = Completer<void>();
+    _signInGate = gate;
     try {
       final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: normalizedEmail,
@@ -281,6 +326,11 @@ class AuthService {
         throw const AuthException('AUTH_FAILED: Empty user session returned.');
       }
       final profile = await _ensureCloudProfile(user);
+      await _rejectIfDeletionBlocked(
+        orgId: profile.activeOrgId,
+        uid: user.uid,
+        signOutFirebase: true,
+      );
       if (user.emailVerified && _connectivityService.isOnline) {
         await _firestoreService.submitPendingMembership(
           orgId: profile.activeOrgId,
@@ -297,6 +347,13 @@ class AuthService {
       );
     } on FirebaseAuthException catch (e) {
       throw AuthException(_mapFirebaseAuthError(e));
+    } finally {
+      if (!gate.isCompleted) {
+        gate.complete();
+      }
+      if (identical(_signInGate, gate)) {
+        _signInGate = null;
+      }
     }
   }
 
