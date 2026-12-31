@@ -79,6 +79,26 @@ class ActorSnapshot {
   /// Compact single-line attribution suitable for dense cards.
   String get compactLabel =>
       staffId.trim().isNotEmpty ? '$fullName ($staffId)' : fullName;
+
+  Map<String, dynamic> toMap() {
+    return <String, dynamic>{
+      'uid': uid,
+      'fullName': fullName,
+      'staffId': staffId,
+      'role': role.value,
+    };
+  }
+
+  factory ActorSnapshot.fromMap(Map<String, dynamic> map) {
+    return ActorSnapshot(
+      uid: (map['uid'] as String?) ?? '',
+      fullName: ((map['fullName'] as String?) ?? 'Facility Technician').trim(),
+      staffId: ((map['staffId'] as String?) ?? 'UNASSIGNED')
+          .trim()
+          .toUpperCase(),
+      role: MemberRole.fromString(map['role'] as String?),
+    );
+  }
 }
 
 /// Organization membership record stored at `organizations/{orgId}/members/{uid}`.
@@ -144,6 +164,25 @@ class OrgMember {
       'reviewedByUid': null,
       'reviewedByName': null,
       'statusReason': null,
+      'schemaVersion': schemaVersion,
+    };
+  }
+
+  /// JSON-serializable map for local device caching.
+  Map<String, dynamic> toCacheMap() {
+    return <String, dynamic>{
+      'uid': uid,
+      'orgId': orgId,
+      'fullName': fullName.trim(),
+      'staffId': staffId.trim().toUpperCase(),
+      'email': email.trim().toLowerCase(),
+      'role': role.value,
+      'status': status.value,
+      'requestedAt': requestedAt.toIso8601String(),
+      'reviewedAt': reviewedAt?.toIso8601String(),
+      'reviewedByUid': reviewedByUid,
+      'reviewedByName': reviewedByName,
+      'statusReason': statusReason,
       'schemaVersion': schemaVersion,
     };
   }

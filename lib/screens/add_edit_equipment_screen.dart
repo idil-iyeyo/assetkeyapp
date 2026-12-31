@@ -8,6 +8,22 @@ import 'package:assetkeyapp/providers/equipment_provider.dart';
 import 'package:assetkeyapp/services/nfc_service.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 
+/// Reusable modal dialog encoding an uppercase [assetId] onto an NTAG213 NFC tag.
+Future<void> showNfcWriteDialog(
+  BuildContext context, {
+  required String assetId,
+}) {
+  final nfcService = context.read<NfcService>();
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _NfcWriteDialog(
+      assetId: Equipment.normalizeAssetId(assetId),
+      nfcService: nfcService,
+    ),
+  );
+}
+
 /// Screen 09: Add / Edit Equipment with Asset ID uniqueness guard and NTAG213 NFC writer.
 class AddEditEquipmentScreen extends StatefulWidget {
   const AddEditEquipmentScreen({
@@ -81,6 +97,17 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
 
     try {
       if (widget.isEditMode) {
+        if (!auth.isOnline) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: AppColors.brokenText,
+              content: Text(
+                'OFFLINE: Editing existing asset details requires internet.',
+              ),
+            ),
+          );
+          return;
+        }
         final existing = widget.existingEquipment!;
         final updated = existing.copyWith(
           name: _nameController.text.trim(),
@@ -115,7 +142,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
         return;
       }
 
-      await equipmentProvider.addEquipment(
+      final queuedOffline = await equipmentProvider.addEquipment(
         assetId: normalizedId,
         name: _nameController.text.trim(),
         roomLocation: _roomController.text.trim(),
@@ -125,7 +152,13 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('REGISTERED // $normalizedId')),
+        SnackBar(
+          content: Text(
+            queuedOffline
+                ? 'QUEUED OFFLINE // $normalizedId'
+                : 'REGISTERED // $normalizedId',
+          ),
+        ),
       );
       Navigator.of(context).pop();
     } catch (e) {
@@ -151,15 +184,7 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
       return;
     }
 
-    final nfcService = context.read<NfcService>();
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _NfcWriteDialog(
-        assetId: normalizedId,
-        nfcService: nfcService,
-      ),
-    );
+    await showNfcWriteDialog(context, assetId: normalizedId);
   }
 
   @override
@@ -167,6 +192,8 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
     final isSaving = context.select<EquipmentProvider, bool>(
       (p) => p.isMutating,
     );
+    final isOnline = context.select<AuthProvider, bool>((p) => p.isOnline);
+    final saveBlockedOffline = widget.isEditMode && !isOnline;
 
     return Scaffold(
       backgroundColor: AppColors.appBackground,
@@ -185,6 +212,52 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (!isOnline) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: widget.isEditMode
+                          ? AppColors.brokenFill
+                          : AppColors.accentSoftFill,
+                      borderRadius: AppDimensions.borderRadius,
+                      border: Border.all(
+                        color: (widget.isEditMode
+                                ? AppColors.brokenText
+                                : AppColors.calibrationOrange)
+                            .withValues(alpha: 0.3),
+                        width: AppDimensions.borderWidth,
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.cloud_off_outlined,
+                          size: 16,
+                          color: widget.isEditMode
+                              ? AppColors.brokenText
+                              : AppColors.calibrationOrangeText,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            widget.isEditMode
+                                ? 'OFFLINE MODE · Editing existing asset metadata requires an internet connection.'
+                                : 'OFFLINE MODE · Asset will be saved locally and auto-synced when online. NFC tag writing works offline.',
+                            style: AppTypography.mono(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: widget.isEditMode
+                                  ? AppColors.brokenText
+                                  : AppColors.calibrationOrangeText,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 if (_duplicateError != null) ...[
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -380,7 +453,9 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                 child: ElevatedButton.icon(
-                  onPressed: isSaving ? null : _saveEquipment,
+                  onPressed: isSaving || saveBlockedOffline
+                      ? null
+                      : _saveEquipment,
                   icon: isSaving
                       ? const SizedBox(
                           width: 18,
@@ -391,7 +466,13 @@ class _AddEditEquipmentScreenState extends State<AddEditEquipmentScreen> {
                           ),
                         )
                       : const Icon(Icons.save_outlined),
-                  label: Text(isSaving ? 'Saving...' : 'Save Equipment'),
+                  label: Text(
+                    isSaving
+                        ? 'Saving...'
+                        : (!isOnline && !widget.isEditMode
+                              ? 'Save Offline'
+                              : 'Save Equipment'),
+                  ),
                 ),
               ),
             ),

@@ -70,21 +70,29 @@ rules_version = '2';
 //
 // Collection: organizations/{orgId}/maintenance_logs/{logId}
 // Document ID: auto-generated or custom string (1..128 chars)
-// Fields (exact 14 keys — strictly immutable append-only audit trail):
+// Fields (14 required keys + 1 optional key — strictly immutable append-only audit trail):
 //   - logId: string (required, == logId, 1..128 chars)
 //   - orgId: string (required, == orgId, matches orgId pattern)
 //   - assetId: string (required, matches ^[A-Z0-9._-]{1,64}$)
 //   - equipmentName: string (required, 1..120 chars)
-//   - actionType: string (required, in ['commissioning', 'inspection', 'metadata_update'])
+//   - actionType: string (required, in ['commissioning', 'inspection', 'metadata_update', 'offline_note'])
 //   - previousStatus: string (required, in ['Working', 'Needs Service', 'Broken'])
 //   - newStatus: string (required, in ['Working', 'Needs Service', 'Broken'])
-//   - note: string (required, <= 1000 chars; >= 1 char for Needs Service, Broken, commissioning, metadata_update)
+//   - note: string (required, <= 1000 chars; >= 1 char for Needs Service, Broken, commissioning, metadata_update, offline_note)
 //   - performedByUid: string (required, == caller member uid)
 //   - performedByName: string (required, == caller member fullName, 1..100 chars)
 //   - performedByStaffId: string (required, == caller member staffId, matches staffId pattern)
 //   - performedByRole: string (required, == caller member role, in ['admin', 'technician'])
 //   - createdAt: timestamp (required, == request.time)
 //   - schemaVersion: int (required, == 1)
+//   - offlineRecordedAt: timestamp | null (optional; when present must be null or timestamp <= request.time;
+//       strictly required as a non-null timestamp <= request.time when actionType == 'offline_note')
+//
+//   Note on `offline_note`:
+//     - Used for conflict-resolution audit notes recorded offline when a newer
+//       server revision already superseded the device's base equipment state.
+//     - Must target an existing equipment document and must NOT mutate that
+//       equipment document in the same write/batch (`getAfter == get`).
 //
 // ===============================================================
 
@@ -159,7 +167,7 @@ service cloud.firestore {
 
     function isValidActionType(actionType) {
       return actionType is string &&
-        actionType in ['commissioning', 'inspection', 'metadata_update'];
+        actionType in ['commissioning', 'inspection', 'metadata_update', 'offline_note'];
     }
 
     // Deep inspection for `orgIds` (size 1..20) without CEL loops.
@@ -248,6 +256,15 @@ service cloud.firestore {
         getAfter(eqPath).data.status == logData.newStatus &&
         getAfter(eqPath).data.updatedByUid == request.auth.uid &&
         getAfter(eqPath).data.lastInspectedAt == request.time;
+    }
+
+    // Ensures an `offline_note` audit log targets an existing equipment doc and
+    // cannot mutate that equipment doc within the same write/batch.
+    function equipmentUnchangedForOfflineNote(orgId, assetId) {
+      let eqPath = equipmentPath(orgId, assetId);
+      return exists(eqPath) &&
+        existsAfter(eqPath) &&
+        getAfter(eqPath).data == get(eqPath).data;
     }
 
     // ===============================================================
@@ -372,7 +389,7 @@ service cloud.firestore {
     }
 
     function isValidMaintenanceLog(data, orgId, logId) {
-      return hasExactKeys(data, [
+      return data.keys().hasAll([
           'logId',
           'orgId',
           'assetId',
@@ -388,6 +405,23 @@ service cloud.firestore {
           'createdAt',
           'schemaVersion'
         ]) &&
+        data.keys().hasOnly([
+          'logId',
+          'orgId',
+          'assetId',
+          'equipmentName',
+          'actionType',
+          'previousStatus',
+          'newStatus',
+          'note',
+          'performedByUid',
+          'performedByName',
+          'performedByStaffId',
+          'performedByRole',
+          'createdAt',
+          'schemaVersion',
+          'offlineRecordedAt'
+        ]) &&
         isValidOrgId(orgId) &&
         data.logId is string && data.logId == logId &&
         data.logId.size() >= 1 && data.logId.size() <= 128 &&
@@ -399,14 +433,18 @@ service cloud.firestore {
         isValidEquipmentStatus(data.newStatus) &&
         data.note is string && data.note.size() <= 1000 &&
         (!(data.newStatus in ['Needs Service', 'Broken'] ||
-            data.actionType in ['commissioning', 'metadata_update']) ||
+            data.actionType in ['commissioning', 'metadata_update', 'offline_note']) ||
           data.note.size() >= 1) &&
         data.performedByUid is string && data.performedByUid.size() >= 1 && data.performedByUid.size() <= 128 &&
         data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 100 &&
         isValidStaffId(data.performedByStaffId) &&
         isValidWriterRole(data.performedByRole) &&
         data.createdAt is timestamp && data.createdAt == request.time &&
-        data.schemaVersion is int && data.schemaVersion == 1;
+        data.schemaVersion is int && data.schemaVersion == 1 &&
+        (!('offlineRecordedAt' in data) ||
+          data.offlineRecordedAt == null ||
+          (data.offlineRecordedAt is timestamp &&
+            data.offlineRecordedAt <= request.time));
     }
 
     // ===============================================================
@@ -524,7 +562,13 @@ service cloud.firestore {
             request.resource.data.performedByStaffId,
             request.resource.data.performedByRole
           ) &&
-          equipmentMatchesAfterLog(orgId, request.resource.data);
+          ((request.resource.data.actionType == 'offline_note' &&
+              'offlineRecordedAt' in request.resource.data &&
+              request.resource.data.offlineRecordedAt is timestamp &&
+              request.resource.data.offlineRecordedAt <= request.time &&
+              equipmentUnchangedForOfflineNote(orgId, request.resource.data.assetId)) ||
+            (request.resource.data.actionType != 'offline_note' &&
+              equipmentMatchesAfterLog(orgId, request.resource.data)));
         allow update, delete: if false;
       }
     }

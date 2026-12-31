@@ -7,7 +7,8 @@ import 'package:assetkeyapp/models/org_member.dart';
 enum MaintenanceActionType {
   commissioning('commissioning', 'COMMISSIONED'),
   inspection('inspection', 'INSPECTION'),
-  metadataUpdate('metadata_update', 'UPDATED');
+  metadataUpdate('metadata_update', 'UPDATED'),
+  offlineNote('offline_note', 'OFFLINE NOTE');
 
   const MaintenanceActionType(this.value, this.badgeLabel);
 
@@ -19,6 +20,7 @@ enum MaintenanceActionType {
     return switch (normalized) {
       'commissioning' => MaintenanceActionType.commissioning,
       'metadata_update' => MaintenanceActionType.metadataUpdate,
+      'offline_note' => MaintenanceActionType.offlineNote,
       _ => MaintenanceActionType.inspection,
     };
   }
@@ -41,6 +43,9 @@ class MaintenanceLog {
     required String performedByStaffId,
     required this.performedByRole,
     required this.createdAt,
+    this.offlineRecordedAt,
+    this.isPendingSync = false,
+    this.hasSyncConflict = false,
     this.schemaVersion = AppConfig.schemaVersion,
   }) : assetId = Equipment.normalizeAssetId(assetId),
        equipmentName = equipmentName.trim(),
@@ -62,7 +67,19 @@ class MaintenanceLog {
   final String performedByStaffId;
   final MemberRole performedByRole;
   final DateTime createdAt;
+  final DateTime? offlineRecordedAt;
+
+  /// Transient local UI state (never serialized to Cloud Firestore).
+  final bool isPendingSync;
+
+  /// Transient local UI state (never serialized to Cloud Firestore).
+  final bool hasSyncConflict;
+
   final int schemaVersion;
+
+  DateTime get effectiveRecordedAt => offlineRecordedAt ?? createdAt;
+
+  bool get wasRecordedOffline => offlineRecordedAt != null || isPendingSync;
 
   ActorSnapshot get performedBy => ActorSnapshot(
     uid: performedByUid,
@@ -76,8 +93,51 @@ class MaintenanceLog {
 
   String get transitionLabel => '${previousStatus.label} -> ${newStatus.label}';
 
+  MaintenanceLog copyWith({
+    String? logId,
+    String? orgId,
+    String? assetId,
+    String? equipmentName,
+    MaintenanceActionType? actionType,
+    EquipmentStatus? previousStatus,
+    EquipmentStatus? newStatus,
+    String? note,
+    String? performedByUid,
+    String? performedByName,
+    String? performedByStaffId,
+    MemberRole? performedByRole,
+    DateTime? createdAt,
+    DateTime? offlineRecordedAt,
+    bool clearOfflineRecordedAt = false,
+    bool? isPendingSync,
+    bool? hasSyncConflict,
+    int? schemaVersion,
+  }) {
+    return MaintenanceLog(
+      logId: logId ?? this.logId,
+      orgId: orgId ?? this.orgId,
+      assetId: assetId ?? this.assetId,
+      equipmentName: equipmentName ?? this.equipmentName,
+      actionType: actionType ?? this.actionType,
+      previousStatus: previousStatus ?? this.previousStatus,
+      newStatus: newStatus ?? this.newStatus,
+      note: note ?? this.note,
+      performedByUid: performedByUid ?? this.performedByUid,
+      performedByName: performedByName ?? this.performedByName,
+      performedByStaffId: performedByStaffId ?? this.performedByStaffId,
+      performedByRole: performedByRole ?? this.performedByRole,
+      createdAt: createdAt ?? this.createdAt,
+      offlineRecordedAt: clearOfflineRecordedAt
+          ? null
+          : (offlineRecordedAt ?? this.offlineRecordedAt),
+      isPendingSync: isPendingSync ?? this.isPendingSync,
+      hasSyncConflict: hasSyncConflict ?? this.hasSyncConflict,
+      schemaVersion: schemaVersion ?? this.schemaVersion,
+    );
+  }
+
   Map<String, dynamic> toMap({bool useServerTimestamp = false}) {
-    return <String, dynamic>{
+    final map = <String, dynamic>{
       'logId': logId,
       'orgId': orgId,
       'assetId': assetId,
@@ -95,6 +155,34 @@ class MaintenanceLog {
           : Timestamp.fromDate(createdAt),
       'schemaVersion': schemaVersion,
     };
+    if (offlineRecordedAt != null) {
+      map['offlineRecordedAt'] = Timestamp.fromDate(offlineRecordedAt!);
+    }
+    return map;
+  }
+
+  /// JSON-serializable map for local device caching (excludes transient UI flags).
+  Map<String, dynamic> toCacheMap() {
+    final map = <String, dynamic>{
+      'logId': logId,
+      'orgId': orgId,
+      'assetId': assetId,
+      'equipmentName': equipmentName,
+      'actionType': actionType.value,
+      'previousStatus': previousStatus.label,
+      'newStatus': newStatus.label,
+      'note': note,
+      'performedByUid': performedByUid,
+      'performedByName': performedByName,
+      'performedByStaffId': performedByStaffId,
+      'performedByRole': performedByRole.value,
+      'createdAt': createdAt.toIso8601String(),
+      'schemaVersion': schemaVersion,
+    };
+    if (offlineRecordedAt != null) {
+      map['offlineRecordedAt'] = offlineRecordedAt!.toIso8601String();
+    }
+    return map;
   }
 
   factory MaintenanceLog.fromMap(
@@ -130,6 +218,9 @@ class MaintenanceLog {
       performedByStaffId: resolvedStaffId,
       performedByRole: MemberRole.fromString(map['performedByRole'] as String?),
       createdAt: _parseTimestamp(map['createdAt']),
+      offlineRecordedAt: map['offlineRecordedAt'] != null
+          ? _parseTimestamp(map['offlineRecordedAt'])
+          : null,
       schemaVersion:
           (map['schemaVersion'] as num?)?.toInt() ?? AppConfig.schemaVersion,
     );

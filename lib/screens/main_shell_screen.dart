@@ -14,6 +14,7 @@ import 'package:assetkeyapp/services/deep_link_service.dart';
 import 'package:assetkeyapp/services/nfc_service.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/widgets/nfc_scan_sheet.dart';
+import 'package:assetkeyapp/widgets/offline_sync_banner.dart';
 
 /// Persistent 2-tab shell (`Dashboard`, `Directory`) with a Calibration Orange
 /// `Scan` action button, adapting from a mobile bottom bar to a desktop side rail.
@@ -135,9 +136,19 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   onTapScan: _openScanSheet,
                 ),
                 Expanded(
-                  child: IndexedStack(
-                    index: activeIndex,
-                    children: _tabs,
+                  child: Column(
+                    children: [
+                      const SafeArea(
+                        bottom: false,
+                        child: OfflineSyncBanner(),
+                      ),
+                      Expanded(
+                        child: IndexedStack(
+                          index: activeIndex,
+                          children: _tabs,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -146,9 +157,19 @@ class _MainShellScreenState extends State<MainShellScreen> {
         }
 
         return Scaffold(
-          body: IndexedStack(
-            index: activeIndex,
-            children: _tabs,
+          body: Column(
+            children: [
+              const SafeArea(
+                bottom: false,
+                child: OfflineSyncBanner(),
+              ),
+              Expanded(
+                child: IndexedStack(
+                  index: activeIndex,
+                  children: _tabs,
+                ),
+              ),
+            ],
           ),
           bottomNavigationBar: _IndustrialBottomNavBar(
             activeIndex: activeIndex,

@@ -5,7 +5,9 @@ import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
 import 'package:assetkeyapp/models/org_member.dart';
 import 'package:assetkeyapp/services/auth_service.dart';
+import 'package:assetkeyapp/services/connectivity_service.dart';
 import 'package:assetkeyapp/services/firestore_service.dart';
+import 'package:assetkeyapp/services/local_cache_store.dart';
 
 /// Deterministic security gate state controlling root navigation and live revocation.
 enum AuthGateState {
@@ -25,9 +27,18 @@ class AuthProvider extends ChangeNotifier {
     required AuthService authService,
     required bool firebaseConfigured,
     required FirestoreService firestoreService,
+    ConnectivityService? connectivityService,
+    LocalCacheStore? localCacheStore,
   }) : _authService = authService, // ignore: prefer_initializing_formals
        _firebaseConfigured = firebaseConfigured, // ignore: prefer_initializing_formals
-       _firestoreService = firestoreService { // ignore: prefer_initializing_formals
+       _firestoreService = firestoreService, // ignore: prefer_initializing_formals
+       _connectivityService =
+           connectivityService ?? ConnectivityService.staticOnline(),
+       _localCacheStore = localCacheStore ?? LocalCacheStore.inMemory() {
+    _isOnline = _connectivityService.isOnline;
+    _connectivitySubscription = _connectivityService.onOnlineChanged.listen(
+      _handleOnlineChanged,
+    );
     _authSubscription = _authService.sessionChanges().listen(
       _handleSessionChanged,
       onError: (Object error) {
@@ -41,11 +52,16 @@ class AuthProvider extends ChangeNotifier {
   final AuthService _authService;
   final bool _firebaseConfigured;
   final FirestoreService _firestoreService;
+  final ConnectivityService _connectivityService;
+  final LocalCacheStore _localCacheStore;
 
   StreamSubscription<AuthSession?>? _authSubscription;
   StreamSubscription<OrgMember?>? _memberSubscription;
+  StreamSubscription<bool>? _connectivitySubscription;
   String? _subscribedMemberKey;
   bool _isEnsuringMembership = false;
+  bool _isOnline = true;
+  bool get isOnline => _isOnline;
 
   AuthSession? _session;
   AuthSession? get session => _session;
@@ -122,17 +138,64 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  void _handleOnlineChanged(bool online) {
+    final wasOffline = !_isOnline;
+    if (_isOnline == online) return;
+    _isOnline = online;
+    notifyListeners();
+
+    final session = _session;
+    if (online && wasOffline && session != null && session.emailVerified) {
+      if (_currentMembership == null && !_isEnsuringMembership) {
+        _subscribeToMembership(session);
+      }
+    }
+  }
+
+  Future<bool> retryConnectivity() async {
+    final online = await _connectivityService.checkConnectivityNow();
+    if (_isOnline != online) {
+      _isOnline = online;
+      notifyListeners();
+    }
+    return online;
+  }
+
   void _subscribeToMembership(AuthSession session) {
     _cancelMemberSubscription();
     _subscribedMemberKey = '${session.activeOrgId}/${session.uid}';
-    _gateState = AuthGateState.pendingApproval;
-    notifyListeners();
+
+    // Immediately hydrate cached member state so previously approved users
+    // open straight into the app offline without flashing pendingApproval.
+    final cachedMember = _localCacheStore.readOrgMember(
+      session.activeOrgId,
+      session.uid,
+    );
+    if (cachedMember != null) {
+      _currentMembership = cachedMember;
+      _updateGateState();
+    } else {
+      _gateState = AuthGateState.pendingApproval;
+      notifyListeners();
+    }
 
     _memberSubscription = _firestoreService
         .watchMember(session.activeOrgId, session.uid)
         .listen(
           (member) {
-            if (member == null && !_isEnsuringMembership) {
+            if (member != null) {
+              unawaited(_localCacheStore.saveOrgMember(member));
+              _currentMembership = member;
+              _updateGateState();
+              return;
+            }
+
+            if (!_isOnline && _currentMembership != null) {
+              // Preserve cached membership status while offline.
+              return;
+            }
+
+            if (_isOnline && !_isEnsuringMembership) {
               // Ensure verified user always lands in the pending approval queue.
               _isEnsuringMembership = true;
               unawaited(
@@ -163,6 +226,10 @@ class AuthProvider extends ChangeNotifier {
             _updateGateState();
           },
           onError: (Object error) {
+            if (!_isOnline && _currentMembership != null) {
+              // Keep cached approved/gated state intact during offline errors.
+              return;
+            }
             _errorMessage = 'MEMBERSHIP_ERROR: $error';
             _currentMembership = null;
             _updateGateState();
@@ -368,6 +435,7 @@ class AuthProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _connectivitySubscription?.cancel();
     _authSubscription?.cancel();
     _memberSubscription?.cancel();
     super.dispose();

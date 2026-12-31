@@ -13,7 +13,7 @@ import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
 import 'package:assetkeyapp/widgets/status_badge.dart';
 
 /// Screen 07: Equipment Details & Chronological Immutable Maintenance Logbook.
-class EquipmentDetailsScreen extends StatelessWidget {
+class EquipmentDetailsScreen extends StatefulWidget {
   const EquipmentDetailsScreen({
     super.key,
     required this.assetId,
@@ -21,7 +21,29 @@ class EquipmentDetailsScreen extends StatelessWidget {
 
   final String assetId;
 
+  @override
+  State<EquipmentDetailsScreen> createState() => _EquipmentDetailsScreenState();
+}
+
+class _EquipmentDetailsScreenState extends State<EquipmentDetailsScreen> {
   static final DateFormat _timestampFormat = DateFormat('yyyy-MM-dd HH:mm');
+
+  String? _streamKey;
+  Stream<Equipment?>? _equipmentStream;
+  Stream<List<MaintenanceLog>>? _logsStream;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final provider = context.read<EquipmentProvider>();
+    final normalizedId = Equipment.normalizeAssetId(widget.assetId);
+    final nextKey = '${provider.activeOrgId}/$normalizedId';
+    if (_streamKey != nextKey) {
+      _streamKey = nextKey;
+      _equipmentStream = provider.watchEquipment(normalizedId);
+      _logsStream = provider.watchMaintenanceLogs(normalizedId);
+    }
+  }
 
   Future<void> _confirmArchive(
     BuildContext context,
@@ -89,16 +111,22 @@ class EquipmentDetailsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final provider = context.read<EquipmentProvider>();
+    final provider = context.watch<EquipmentProvider>();
+    final isOnline = auth.isOnline;
+    final assetId = widget.assetId;
 
     return StreamBuilder<Equipment?>(
-      stream: provider.watchEquipment(assetId),
+      stream: _equipmentStream,
       builder: (context, equipmentSnapshot) {
+        final localMatch = provider.findByAssetId(assetId);
         final equipment =
-            equipmentSnapshot.data ?? provider.findByAssetId(assetId);
+            (localMatch != null && localMatch.isPendingSync)
+            ? localMatch
+            : (equipmentSnapshot.data ?? localMatch);
 
         if (equipmentSnapshot.connectionState == ConnectionState.waiting &&
-            equipment == null) {
+            equipment == null &&
+            isOnline) {
           return Scaffold(
             appBar: AppBar(title: Text(assetId)),
             body: const Center(
@@ -166,21 +194,25 @@ class EquipmentDetailsScreen extends StatelessWidget {
             actions: [
               if (auth.canManageEquipment)
                 IconButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AddEditEquipmentScreen(
-                          existingEquipment: equipment,
-                        ),
-                      ),
-                    );
-                  },
+                  onPressed: !isOnline || equipment.isPendingSync
+                      ? null
+                      : () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => AddEditEquipmentScreen(
+                                existingEquipment: equipment,
+                              ),
+                            ),
+                          );
+                        },
                   tooltip: 'Edit Equipment',
                   icon: const Icon(Icons.edit_outlined),
                 ),
               if (auth.canArchiveEquipment)
                 IconButton(
-                  onPressed: () => _confirmArchive(context, equipment),
+                  onPressed: !isOnline || equipment.isPendingSync
+                      ? null
+                      : () => _confirmArchive(context, equipment),
                   tooltip: equipment.isArchived
                       ? 'Restore Equipment'
                       : 'Archive Equipment',
@@ -241,7 +273,9 @@ class EquipmentDetailsScreen extends StatelessWidget {
                   if (equipment.isArchived && auth.canArchiveEquipment) ...[
                     const SizedBox(height: 12),
                     ElevatedButton.icon(
-                      onPressed: () => _confirmArchive(context, equipment),
+                      onPressed: isOnline
+                          ? () => _confirmArchive(context, equipment)
+                          : null,
                       icon: const Icon(Icons.unarchive_outlined),
                       label: const Text('Restore Equipment'),
                     ),
@@ -264,18 +298,31 @@ class EquipmentDetailsScreen extends StatelessWidget {
                   if (auth.canManageEquipment) ...[
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => AddEditEquipmentScreen(
-                              existingEquipment: equipment,
-                            ),
-                          ),
-                        );
-                      },
+                      onPressed: !isOnline || equipment.isPendingSync
+                          ? null
+                          : () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => AddEditEquipmentScreen(
+                                    existingEquipment: equipment,
+                                  ),
+                                ),
+                              );
+                            },
                       icon: const Icon(Icons.edit_outlined),
                       label: const Text('Edit Equipment Details'),
                     ),
+                    if (!isOnline) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Editing asset details & archiving require an internet connection.',
+                        style: AppTypography.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                    ],
                   ],
                   if (!auth.canLogMaintenance && !auth.canManageEquipment) ...[
                     const SizedBox(height: 14),
@@ -301,9 +348,12 @@ class EquipmentDetailsScreen extends StatelessWidget {
                   ],
                   const SizedBox(height: 22),
                   StreamBuilder<List<MaintenanceLog>>(
-                    stream: provider.watchMaintenanceLogs(equipment.assetId),
+                    stream: _logsStream,
                     builder: (context, logSnapshot) {
-                      final logs = logSnapshot.data ?? const <MaintenanceLog>[];
+                      final logs = provider.mergeLogsForAsset(
+                        equipment.assetId,
+                        logSnapshot.data,
+                      );
                       final entryWord = logs.length == 1 ? 'ENTRY' : 'ENTRIES';
 
                       return Column(
@@ -333,7 +383,9 @@ class EquipmentDetailsScreen extends StatelessWidget {
                           const SizedBox(height: 10),
                           if (logSnapshot.connectionState ==
                                   ConnectionState.waiting &&
-                              !logSnapshot.hasData)
+                              !logSnapshot.hasData &&
+                              logs.isEmpty &&
+                              isOnline)
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 24),
                               child: Center(
@@ -440,6 +492,36 @@ class _EquipmentHeaderCard extends StatelessWidget {
               StatusBadge(status: equipment.status),
             ],
           ),
+          if (equipment.hasSyncConflict || equipment.isPendingSync) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: equipment.hasSyncConflict
+                    ? AppColors.brokenFill
+                    : AppColors.accentSoftFill,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: (equipment.hasSyncConflict
+                          ? AppColors.brokenText
+                          : AppColors.calibrationOrange)
+                      .withValues(alpha: 0.3),
+                ),
+              ),
+              child: Text(
+                equipment.hasSyncConflict
+                    ? 'SYNC CONFLICT · REVIEW IN SYNC QUEUE'
+                    : 'PENDING SYNC · SAVED ON THIS DEVICE',
+                style: AppTypography.mono(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: equipment.hasSyncConflict
+                      ? AppColors.brokenText
+                      : AppColors.calibrationOrangeText,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           Text(
             equipment.name,
@@ -586,13 +668,75 @@ class _MaintenanceLogTile extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            timestampText,
+                            log.offlineRecordedAt != null && !log.isPendingSync
+                                ? 'Recorded ${DateFormat('yyyy-MM-dd HH:mm').format(log.offlineRecordedAt!)} · Synced ${DateFormat('HH:mm').format(log.createdAt)}'
+                                : timestampText,
                             style: AppTypography.mono(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.secondaryText,
                             ),
                           ),
+                          if (log.hasSyncConflict)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.brokenFill,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'CONFLICT',
+                                style: AppTypography.mono(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.brokenText,
+                                ),
+                              ),
+                            )
+                          else if (log.isPendingSync)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.accentSoftFill,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'PENDING SYNC',
+                                style: AppTypography.mono(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.calibrationOrangeText,
+                                ),
+                              ),
+                            )
+                          else if (log.offlineRecordedAt != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.subtleSurface,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: AppColors.hairlineBorder,
+                                ),
+                              ),
+                              child: Text(
+                                'OFFLINE',
+                                style: AppTypography.mono(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primarySlate,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 8),

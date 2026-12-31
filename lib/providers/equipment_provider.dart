@@ -4,32 +4,219 @@ import 'package:flutter/foundation.dart';
 import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/models/maintenance_log.dart';
+import 'package:assetkeyapp/models/offline_queue_item.dart';
 import 'package:assetkeyapp/models/org_member.dart';
+import 'package:assetkeyapp/services/connectivity_service.dart';
 import 'package:assetkeyapp/services/firestore_service.dart';
+import 'package:assetkeyapp/services/local_cache_store.dart';
+import 'package:assetkeyapp/services/offline_sync_service.dart';
 
 /// Live tenant-scoped facility inventory, KPI counters, alerts, Facility
-/// Activity Feed, search/filter, and atomic maintenance logging state.
+/// Activity Feed, search/filter, optimistic offline overlays, and atomic
+/// maintenance logging state.
 class EquipmentProvider extends ChangeNotifier {
   EquipmentProvider({
     required FirestoreService firestoreService,
     String initialOrgId = AppConfig.defaultOrgId,
+    LocalCacheStore? localCacheStore,
+    ConnectivityService? connectivityService,
+    OfflineSyncService? offlineSyncService,
   }) : _firestoreService = firestoreService, // ignore: prefer_initializing_formals
-       _activeOrgId = initialOrgId; // ignore: prefer_initializing_formals
+       _activeOrgId = initialOrgId, // ignore: prefer_initializing_formals
+       _localCacheStore = localCacheStore ?? LocalCacheStore.inMemory(),
+       _connectivityService =
+           connectivityService ?? ConnectivityService.staticOnline(),
+       _offlineSyncService = offlineSyncService { // ignore: prefer_initializing_formals
+    _attachConnectivityListener();
+    _attachSyncListener();
+  }
 
   final FirestoreService _firestoreService;
+  LocalCacheStore _localCacheStore;
+  ConnectivityService _connectivityService;
+  OfflineSyncService? _offlineSyncService;
+
   StreamSubscription<List<Equipment>>? _equipmentSubscription;
   StreamSubscription<List<MaintenanceLog>>? _activitySubscription;
+  StreamSubscription<bool>? _connectivitySubscription;
   String _activeOrgId;
   bool _isSubscribed = false;
 
   String get activeOrgId => _activeOrgId;
+  bool get isOnline => _connectivityService.isOnline;
 
-  List<Equipment> _allEquipment = <Equipment>[];
-  List<Equipment> get allEquipment => List.unmodifiable(_allEquipment);
+  DateTime? _lastSyncedAt;
+  DateTime? get lastSyncedAt => _lastSyncedAt;
 
-  List<MaintenanceLog> _allActivityLogs = <MaintenanceLog>[];
+  List<Equipment> _baseEquipment = <Equipment>[];
+  List<MaintenanceLog> _baseActivityLogs = <MaintenanceLog>[];
+
+  void syncDependencies({
+    required LocalCacheStore localCacheStore,
+    required ConnectivityService connectivityService,
+    required OfflineSyncService offlineSyncService,
+  }) {
+    final connectivityChanged = !identical(
+      _connectivityService,
+      connectivityService,
+    );
+    final syncChanged = !identical(_offlineSyncService, offlineSyncService);
+    _localCacheStore = localCacheStore;
+    if (connectivityChanged) {
+      _connectivitySubscription?.cancel();
+      _connectivityService = connectivityService;
+      _attachConnectivityListener();
+    }
+    if (syncChanged) {
+      _offlineSyncService?.removeListener(_handleOutboxChanged);
+      _offlineSyncService = offlineSyncService;
+      _attachSyncListener();
+    }
+  }
+
+  void _attachConnectivityListener() {
+    _connectivitySubscription = _connectivityService.onOnlineChanged.listen((
+      online,
+    ) {
+      if (online && _isSubscribed) {
+        unawaited(_fetchIncrementalLogsDelta());
+      }
+      notifyListeners();
+    });
+  }
+
+  void _attachSyncListener() {
+    _offlineSyncService?.addListener(_handleOutboxChanged);
+  }
+
+  void _handleOutboxChanged() {
+    notifyListeners();
+  }
+
+  /// Effective equipment list merging the cached/live server snapshot with
+  /// optimistic overlays from the local offline outbox.
+  List<Equipment> get allEquipment =>
+      List.unmodifiable(_computeMergedEquipment());
+
+  /// Effective facility activity feed merging cached/live logs with pending
+  /// offline mutation entries (newest first).
   List<MaintenanceLog> get allActivityLogs =>
-      List.unmodifiable(_allActivityLogs);
+      List.unmodifiable(_computeMergedActivityLogs());
+
+  List<Equipment> _computeMergedEquipment() {
+    final byId = <String, Equipment>{
+      for (final item in _baseEquipment) item.assetId: item,
+    };
+
+    final outbox = _offlineSyncService?.items ?? const <OfflineQueueItem>[];
+    if (outbox.isEmpty) return _baseEquipment;
+
+    final sorted = List<OfflineQueueItem>.from(outbox)
+      ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+
+    for (final item in sorted) {
+      final hasConflict = item.isConflict;
+      switch (item.type) {
+        case OfflineMutationType.createEquipment:
+          byId[item.assetId] = Equipment(
+            assetId: item.assetId,
+            orgId: item.orgId,
+            name: item.equipmentName,
+            roomLocation: item.roomLocation,
+            status: item.newStatus,
+            lastInspectedAt: item.recordedAt,
+            updatedByUid: item.actor.uid,
+            updatedByName: item.actor.fullName,
+            updatedByStaffId: item.actor.staffId,
+            updatedByRole: item.actor.role,
+            createdAt: item.recordedAt,
+            createdByUid: item.actor.uid,
+            isArchived: false,
+            isPendingSync: true,
+            hasSyncConflict: hasConflict,
+          );
+        case OfflineMutationType.logInspection:
+          final existing = byId[item.assetId];
+          if (existing != null) {
+            byId[item.assetId] = existing.copyWith(
+              status: item.newStatus,
+              lastInspectedAt: item.recordedAt,
+              updatedByUid: item.actor.uid,
+              updatedByName: item.actor.fullName,
+              updatedByStaffId: item.actor.staffId,
+              updatedByRole: item.actor.role,
+              isPendingSync: true,
+              hasSyncConflict: existing.hasSyncConflict || hasConflict,
+            );
+          }
+      }
+    }
+
+    final merged = byId.values.toList()
+      ..sort((a, b) => a.assetId.compareTo(b.assetId));
+    return merged;
+  }
+
+  List<MaintenanceLog> _computeMergedActivityLogs() {
+    final outbox = _offlineSyncService?.items ?? const <OfflineQueueItem>[];
+    if (outbox.isEmpty) return _baseActivityLogs;
+
+    final optimisticLogs = outbox.map((item) {
+      final fallbackNote = item.type == OfflineMutationType.createEquipment
+          ? 'Asset registered offline (pending sync).'
+          : 'Routine inspection logged offline; status ${item.newStatus.label}.';
+      return MaintenanceLog(
+        logId: item.queueId,
+        orgId: item.orgId,
+        assetId: item.assetId,
+        equipmentName: item.equipmentName,
+        actionType: item.type == OfflineMutationType.createEquipment
+            ? MaintenanceActionType.commissioning
+            : MaintenanceActionType.inspection,
+        previousStatus: item.previousStatus,
+        newStatus: item.newStatus,
+        note: item.note.isEmpty ? fallbackNote : item.note,
+        performedByUid: item.actor.uid,
+        performedByName: item.actor.fullName,
+        performedByStaffId: item.actor.staffId,
+        performedByRole: item.actor.role,
+        createdAt: item.recordedAt,
+        offlineRecordedAt: item.recordedAt,
+        isPendingSync: true,
+        hasSyncConflict: item.isConflict,
+      );
+    });
+
+    final merged = <MaintenanceLog>[...optimisticLogs, ..._baseActivityLogs]
+      ..sort((a, b) => b.effectiveRecordedAt.compareTo(a.effectiveRecordedAt));
+    return merged;
+  }
+
+  /// Merges live/cached stream logs for [assetId] with cached facility logs and
+  /// optimistic offline outbox entries (deduped by `logId`, newest first).
+  List<MaintenanceLog> mergeLogsForAsset(
+    String assetId,
+    List<MaintenanceLog>? streamLogs,
+  ) {
+    final normalizedId = Equipment.normalizeAssetId(assetId);
+    final byId = <String, MaintenanceLog>{};
+
+    if (streamLogs != null) {
+      for (final log in streamLogs) {
+        if (log.logId.isEmpty) continue;
+        byId[log.logId] = log;
+      }
+    }
+
+    for (final log in _computeMergedActivityLogs()) {
+      if (log.assetId != normalizedId || log.logId.isEmpty) continue;
+      byId.putIfAbsent(log.logId, () => log);
+    }
+
+    final merged = byId.values.toList()
+      ..sort((a, b) => b.effectiveRecordedAt.compareTo(a.effectiveRecordedAt));
+    return merged;
+  }
 
   bool _isLoading = false;
   bool get isLoading => _isLoading;
@@ -73,39 +260,116 @@ class EquipmentProvider extends ChangeNotifier {
     _cancelSubscriptions();
     _activeOrgId = orgId;
     _isSubscribed = true;
-    _isLoading = true;
-    _isActivityLoading = true;
+
+    // Immediately hydrate cached equipment & maintenance logs before network streams.
+    final cachedEq = _localCacheStore.readEquipmentSnapshot(orgId);
+    final cachedLogs = _localCacheStore.readMaintenanceLogs(orgId);
+    _baseEquipment = cachedEq.items;
+    _lastSyncedAt = cachedEq.lastSyncedAt;
+    _baseActivityLogs = cachedLogs.logs;
+
+    _isLoading = _baseEquipment.isEmpty;
+    _isActivityLoading = _baseActivityLogs.isEmpty;
 
     _equipmentSubscription = _firestoreService
         .watchAllEquipment(orgId, includeArchived: true)
         .listen(
           (items) {
-            _allEquipment = items;
+            if (!isOnline && items.isEmpty && _baseEquipment.isNotEmpty) {
+              _isLoading = false;
+              notifyListeners();
+              return;
+            }
+            _baseEquipment = items;
             _isLoading = false;
             _errorMessage = null;
+            if (isOnline) {
+              final now = DateTime.now();
+              _lastSyncedAt = now;
+              unawaited(
+                _localCacheStore.saveEquipmentSnapshot(orgId, items, now),
+              );
+            }
             notifyListeners();
           },
           onError: (Object error) {
             _isLoading = false;
-            _errorMessage = 'SYNC_ERROR: $error';
+            if (isOnline || _baseEquipment.isEmpty) {
+              _errorMessage = 'SYNC_ERROR: $error';
+            }
             notifyListeners();
           },
         );
 
     _activitySubscription = _firestoreService
-        .watchFacilityActivityLogs(orgId, limit: 100)
+        .watchFacilityActivityLogs(
+          orgId,
+          limit: AppConfig.initialCachedLogsLimit,
+        )
         .listen(
           (logs) {
-            _allActivityLogs = logs;
             _isActivityLoading = false;
-            notifyListeners();
+            if (!isOnline && logs.isEmpty && _baseActivityLogs.isNotEmpty) {
+              notifyListeners();
+              return;
+            }
+            if (logs.isEmpty && _baseActivityLogs.isEmpty) {
+              notifyListeners();
+              return;
+            }
+            if (isOnline || _baseActivityLogs.isEmpty) {
+              unawaited(
+                _localCacheStore.mergeMaintenanceLogs(orgId, logs).then((
+                  merged,
+                ) {
+                  if (_activeOrgId != orgId) return;
+                  _baseActivityLogs = merged;
+                  notifyListeners();
+                }),
+              );
+            } else {
+              // Merge offline stream updates with hydrated cache instead of overwriting.
+              final byId = <String, MaintenanceLog>{
+                for (final l in _baseActivityLogs) l.logId: l,
+                for (final l in logs) l.logId: l,
+              };
+              _baseActivityLogs = byId.values.toList()
+                ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+              notifyListeners();
+            }
           },
           onError: (Object error) {
             _isActivityLoading = false;
-            _errorMessage = 'ACTIVITY_SYNC_ERROR: $error';
+            if (isOnline || _baseActivityLogs.isEmpty) {
+              _errorMessage = 'ACTIVITY_SYNC_ERROR: $error';
+            }
             notifyListeners();
           },
         );
+
+    if (isOnline && cachedLogs.latestLogAt != null) {
+      unawaited(_fetchIncrementalLogsDelta());
+    }
+  }
+
+  Future<void> _fetchIncrementalLogsDelta() async {
+    if (!isOnline || !_isSubscribed) return;
+    final orgId = _activeOrgId;
+    try {
+      final cached = _localCacheStore.readMaintenanceLogs(orgId);
+      final delta = await _firestoreService.fetchMaintenanceLogsDelta(
+        orgId,
+        after: cached.latestLogAt,
+        limit: AppConfig.initialCachedLogsLimit,
+      );
+      if (delta.isEmpty || _activeOrgId != orgId) return;
+      final merged = await _localCacheStore.mergeMaintenanceLogs(orgId, delta);
+      if (_activeOrgId != orgId) return;
+      _baseActivityLogs = merged;
+      notifyListeners();
+    } catch (_) {
+      // Best-effort incremental catch-up; live stream remains authoritative.
+    }
   }
 
   void _cancelSubscriptions() {
@@ -124,11 +388,12 @@ class EquipmentProvider extends ChangeNotifier {
       notifyListeners();
     } else if (!isApproved &&
         (_isSubscribed ||
-            _allEquipment.isNotEmpty ||
-            _allActivityLogs.isNotEmpty)) {
+            _baseEquipment.isNotEmpty ||
+            _baseActivityLogs.isNotEmpty)) {
       _cancelSubscriptions();
-      _allEquipment = <Equipment>[];
-      _allActivityLogs = <MaintenanceLog>[];
+      _baseEquipment = <Equipment>[];
+      _baseActivityLogs = <MaintenanceLog>[];
+      _lastSyncedAt = null;
       _searchQuery = '';
       _statusFilter = null;
       _showArchived = false;
@@ -154,10 +419,10 @@ class EquipmentProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   List<Equipment> get activeEquipment =>
-      _allEquipment.where((e) => !e.isArchived).toList();
+      allEquipment.where((e) => !e.isArchived).toList();
 
   List<Equipment> get archivedEquipment =>
-      _allEquipment.where((e) => e.isArchived).toList();
+      allEquipment.where((e) => e.isArchived).toList();
 
   int get totalCount => activeEquipment.length;
 
@@ -191,15 +456,17 @@ class EquipmentProvider extends ChangeNotifier {
   // Facility Activity Feed (Cross-User Maintenance Visibility)
   // ---------------------------------------------------------------------------
 
-  List<MaintenanceLog> get recentActivityPreview =>
-      _allActivityLogs.length > 5
-      ? List.unmodifiable(_allActivityLogs.sublist(0, 5))
-      : List.unmodifiable(_allActivityLogs);
+  List<MaintenanceLog> get recentActivityPreview {
+    final logs = allActivityLogs;
+    return logs.length > 5
+        ? List.unmodifiable(logs.sublist(0, 5))
+        : List.unmodifiable(logs);
+  }
 
   /// Distinct verified actors present in recent maintenance logs (for filter chips).
   List<ActorSnapshot> get distinctActivityTechnicians {
     final seen = <String, ActorSnapshot>{};
-    for (final log in _allActivityLogs) {
+    for (final log in allActivityLogs) {
       final key = log.performedByUid.isNotEmpty
           ? log.performedByUid
           : log.performedByStaffId;
@@ -212,7 +479,7 @@ class EquipmentProvider extends ChangeNotifier {
 
   List<MaintenanceLog> get filteredActivityLogs {
     final query = _activitySearchQuery.trim().toLowerCase();
-    return _allActivityLogs.where((log) {
+    return allActivityLogs.where((log) {
       if (_activityStatusFilter != null &&
           log.newStatus != _activityStatusFilter) {
         return false;
@@ -341,7 +608,7 @@ class EquipmentProvider extends ChangeNotifier {
     final normalized = Equipment.normalizeAssetId(rawCode);
     if (normalized.isEmpty) return null;
     Equipment? archivedMatch;
-    for (final item in _allEquipment) {
+    for (final item in allEquipment) {
       if (item.assetId == normalized) {
         if (!item.isArchived) return item;
         archivedMatch ??= item;
@@ -350,8 +617,20 @@ class EquipmentProvider extends ChangeNotifier {
     return archivedMatch;
   }
 
-  Future<bool> assetExists(String assetId) =>
-      _firestoreService.assetExists(_activeOrgId, assetId);
+  Equipment? _findBaseEquipmentById(String rawCode) {
+    final normalized = Equipment.normalizeAssetId(rawCode);
+    if (normalized.isEmpty) return null;
+    for (final item in _baseEquipment) {
+      if (item.assetId == normalized) return item;
+    }
+    return null;
+  }
+
+  Future<bool> assetExists(String assetId) async {
+    if (findByAssetId(assetId) != null) return true;
+    if (!isOnline) return false;
+    return _firestoreService.assetExists(_activeOrgId, assetId);
+  }
 
   Stream<Equipment?> watchEquipment(String assetId) =>
       _firestoreService.watchEquipmentById(_activeOrgId, assetId);
@@ -363,7 +642,8 @@ class EquipmentProvider extends ChangeNotifier {
   // Mutations (Atomic WriteBatch with Verified Actor Snapshot)
   // ---------------------------------------------------------------------------
 
-  Future<void> logInspection({
+  /// Returns `true` when queued offline in the outbox, `false` when committed live.
+  Future<bool> logInspection({
     required String assetId,
     required String equipmentName,
     required EquipmentStatus previousStatus,
@@ -371,25 +651,48 @@ class EquipmentProvider extends ChangeNotifier {
     required String note,
     required ActorSnapshot actor,
   }) async {
+    final normalizedId = Equipment.normalizeAssetId(assetId);
+    final syncService = _offlineSyncService;
+    final mustQueueOffline =
+        syncService != null &&
+        (!isOnline || syncService.hasUnsyncedItemsForAsset(normalizedId));
+
+    if (mustQueueOffline) {
+      final base = _findBaseEquipmentById(normalizedId);
+      await syncService.enqueueInspection(
+        assetId: normalizedId,
+        equipmentName: equipmentName,
+        roomLocation: base?.roomLocation ?? 'Unassigned Bay',
+        previousStatus: previousStatus,
+        newStatus: newStatus,
+        note: note,
+        actor: actor,
+        baselineLastInspectedAt: base?.lastInspectedAt,
+      );
+      return true;
+    }
+
     _isMutating = true;
     notifyListeners();
     try {
       await _firestoreService.logInspectionAtomic(
         orgId: _activeOrgId,
-        assetId: assetId,
+        assetId: normalizedId,
         equipmentName: equipmentName,
         previousStatus: previousStatus,
         newStatus: newStatus,
         note: note,
         actor: actor,
       );
+      return false;
     } finally {
       _isMutating = false;
       notifyListeners();
     }
   }
 
-  Future<void> addEquipment({
+  /// Returns `true` when queued offline in the outbox, `false` when committed live.
+  Future<bool> addEquipment({
     required String assetId,
     required String name,
     required String roomLocation,
@@ -397,11 +700,29 @@ class EquipmentProvider extends ChangeNotifier {
     required ActorSnapshot actor,
     String initialNote = '',
   }) async {
+    final normalizedId = Equipment.normalizeAssetId(assetId);
+    final syncService = _offlineSyncService;
+    final mustQueueOffline =
+        syncService != null &&
+        (!isOnline || syncService.hasUnsyncedItemsForAsset(normalizedId));
+
+    if (mustQueueOffline) {
+      await syncService.enqueueCreateEquipment(
+        assetId: normalizedId,
+        name: name,
+        roomLocation: roomLocation,
+        initialStatus: initialStatus,
+        actor: actor,
+        initialNote: initialNote,
+      );
+      return true;
+    }
+
     _isMutating = true;
     notifyListeners();
     try {
       final equipment = Equipment(
-        assetId: assetId,
+        assetId: normalizedId,
         orgId: _activeOrgId,
         name: name,
         roomLocation: roomLocation,
@@ -419,6 +740,7 @@ class EquipmentProvider extends ChangeNotifier {
         actor: actor,
         initialNote: initialNote,
       );
+      return false;
     } finally {
       _isMutating = false;
       notifyListeners();
@@ -431,6 +753,11 @@ class EquipmentProvider extends ChangeNotifier {
     required ActorSnapshot actor,
     String? note,
   }) async {
+    if (!isOnline) {
+      throw StateError(
+        'Internet connection required to edit existing equipment details.',
+      );
+    }
     _isMutating = true;
     notifyListeners();
     try {
@@ -452,6 +779,11 @@ class EquipmentProvider extends ChangeNotifier {
     required bool archived,
     required ActorSnapshot actor,
   }) async {
+    if (!isOnline) {
+      throw StateError(
+        'Internet connection required to archive or restore equipment.',
+      );
+    }
     _isMutating = true;
     notifyListeners();
     try {
@@ -468,6 +800,11 @@ class EquipmentProvider extends ChangeNotifier {
   }
 
   Future<void> seedSampleLabData({required ActorSnapshot adminActor}) async {
+    if (!isOnline) {
+      throw StateError(
+        'Internet connection required to load sample facility data.',
+      );
+    }
     _isMutating = true;
     notifyListeners();
     try {
@@ -483,6 +820,8 @@ class EquipmentProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _connectivitySubscription?.cancel();
+    _offlineSyncService?.removeListener(_handleOutboxChanged);
     _cancelSubscriptions();
     super.dispose();
   }

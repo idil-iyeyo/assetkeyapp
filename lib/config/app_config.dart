@@ -21,6 +21,11 @@ abstract final class AppConfig {
   static final RegExp orgIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{1,63}$');
   static final RegExp emailPattern = RegExp(r'^[\w\.-]+@[\w\.-]+\.\w{2,}$');
 
+  // Offline cache & reachability bounds
+  static const int initialCachedLogsLimit = 250;
+  static const int maxCachedLogsPerOrg = 1000;
+  static const Duration reachabilityProbeTimeout = Duration(seconds: 4);
+
   // Android APK distribution via GitHub Releases (Firebase Spark blocks .apk)
   static const String androidApkFileName = 'assetkey-release.apk';
   static const String androidApkDownloadUrl =

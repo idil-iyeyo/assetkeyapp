@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
+import 'package:assetkeyapp/services/connectivity_service.dart';
 import 'package:assetkeyapp/services/firestore_service.dart';
+import 'package:assetkeyapp/services/local_cache_store.dart';
 
 /// User-facing authentication exception with terse technical diagnostics.
 class AuthException implements Exception {
@@ -38,12 +40,19 @@ class AuthService {
   AuthService({
     required FirestoreService firestoreService,
     bool useLocalFallback = false,
+    LocalCacheStore? localCacheStore,
+    ConnectivityService? connectivityService,
   }) : _firestoreService = firestoreService, // ignore: prefer_initializing_formals
-       _useLocalFallback = useLocalFallback { // ignore: prefer_initializing_formals
+       _useLocalFallback = useLocalFallback, // ignore: prefer_initializing_formals
+       _localCacheStore = localCacheStore ?? LocalCacheStore.inMemory(),
+       _connectivityService =
+           connectivityService ?? ConnectivityService.staticOnline() {
     _seedDefaultLocalCredentials();
   }
 
   final FirestoreService _firestoreService;
+  final LocalCacheStore _localCacheStore;
+  final ConnectivityService _connectivityService;
   bool _useLocalFallback;
   bool get isLocalFallbackMode => _useLocalFallback;
 
@@ -153,11 +162,16 @@ class AuthService {
     );
   }
 
-  Future<AppUser> _ensureCloudProfile(User firebaseUser) async {
-    final existing = await _firestoreService.getUserProfile(firebaseUser.uid);
-    if (existing != null) return existing;
+  /// Sandbox/test helper restoring a previously authenticated local session
+  /// (e.g., to simulate cold-starting the app while already signed in offline).
+  void restoreLocalSession(AuthSession? session) {
+    if (!_useLocalFallback) return;
+    _currentLocalSession = session;
+    _localAuthController.add(session);
+  }
 
-    final created = AppUser(
+  AppUser _fallbackUserFromFirebase(User firebaseUser) {
+    return AppUser(
       uid: firebaseUser.uid,
       fullName: firebaseUser.displayName?.trim().isNotEmpty == true
           ? firebaseUser.displayName!.trim()
@@ -168,7 +182,38 @@ class AuthService {
       orgIds: const <String>[AppConfig.defaultOrgId],
       createdAt: DateTime.now(),
     );
-    await _firestoreService.createUserProfile(created);
+  }
+
+  Future<AppUser> _ensureCloudProfile(User firebaseUser) async {
+    if (!_connectivityService.isOnline) {
+      final cachedLocal = _localCacheStore.readUserProfile(firebaseUser.uid);
+      if (cachedLocal != null) return cachedLocal;
+      final cachedFirestore = await _firestoreService.getUserProfile(
+        firebaseUser.uid,
+        cacheOnly: true,
+      );
+      if (cachedFirestore != null) {
+        await _localCacheStore.saveUserProfile(cachedFirestore);
+        return cachedFirestore;
+      }
+      return _fallbackUserFromFirebase(firebaseUser);
+    }
+
+    final existing = await _firestoreService.getUserProfile(firebaseUser.uid);
+    if (existing != null) {
+      await _localCacheStore.saveUserProfile(existing);
+      return existing;
+    }
+
+    final created = _fallbackUserFromFirebase(firebaseUser);
+    try {
+      await _firestoreService.createUserProfile(created);
+    } catch (_) {
+      final cachedLocal = _localCacheStore.readUserProfile(firebaseUser.uid);
+      if (cachedLocal != null) return cachedLocal;
+      rethrow;
+    }
+    await _localCacheStore.saveUserProfile(created);
     return created;
   }
 
@@ -221,6 +266,7 @@ class AuthService {
       }
       final session = _buildLocalSession(record);
       _currentLocalSession = session;
+      await _localCacheStore.saveUserProfile(record.user);
       _localAuthController.add(session);
       return session;
     }
@@ -235,7 +281,7 @@ class AuthService {
         throw const AuthException('AUTH_FAILED: Empty user session returned.');
       }
       final profile = await _ensureCloudProfile(user);
-      if (user.emailVerified) {
+      if (user.emailVerified && _connectivityService.isOnline) {
         await _firestoreService.submitPendingMembership(
           orgId: profile.activeOrgId,
           user: profile,
@@ -296,6 +342,7 @@ class AuthService {
       );
       _localAccounts[normalizedEmail] = record;
       await _firestoreService.createUserProfile(newUser);
+      await _localCacheStore.saveUserProfile(newUser);
       _verificationEmailsSentCount++;
       final session = _buildLocalSession(record);
       _currentLocalSession = session;
@@ -330,6 +377,7 @@ class AuthService {
         createdAt: DateTime.now(),
       );
       await _firestoreService.createUserProfile(appUser);
+      await _localCacheStore.saveUserProfile(appUser);
       await firebaseUser.sendEmailVerification();
       _verificationEmailsSentCount++;
 
@@ -459,6 +507,7 @@ class AuthService {
       );
       final updatedSession = _buildLocalSession(_localAccounts[current.email]!);
       _currentLocalSession = updatedSession;
+      await _localCacheStore.saveUserProfile(updatedUser);
       _localAuthController.add(updatedSession);
       return;
     }

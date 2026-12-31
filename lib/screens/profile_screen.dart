@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -6,8 +7,11 @@ import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/org_member.dart';
 import 'package:assetkeyapp/providers/admin_members_provider.dart';
 import 'package:assetkeyapp/providers/auth_provider.dart';
+import 'package:assetkeyapp/providers/equipment_provider.dart';
 import 'package:assetkeyapp/screens/admin_members_screen.dart';
+import 'package:assetkeyapp/screens/sync_center_screen.dart';
 import 'package:assetkeyapp/services/auth_service.dart';
+import 'package:assetkeyapp/services/offline_sync_service.dart';
 import 'package:assetkeyapp/theme/app_theme.dart';
 import 'package:assetkeyapp/utils/apk_download.dart';
 import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
@@ -17,7 +21,22 @@ import 'package:assetkeyapp/widgets/actor_attribution_badge.dart';
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
+  static final DateFormat _syncTimeFormat = DateFormat('yyyy-MM-dd HH:mm');
+
   Future<void> _handleSignOut(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final syncService = context.read<OfflineSyncService>();
+    final unsynced = syncService.totalUnsyncedCount;
+    final warningParts = <String>[
+      if (!auth.isOnline)
+        'You are offline: signing out will show the offline screen until internet returns.',
+      if (unsynced > 0)
+        '$unsynced unsynced offline change${unsynced == 1 ? '' : 's'} will stay saved on this device for your account.',
+    ];
+    final bodyText = warningParts.isEmpty
+        ? 'You will need to sign in again to access facility inspection logs.'
+        : warningParts.join(' ');
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -27,7 +46,7 @@ class ProfileScreen extends StatelessWidget {
             style: AppTypography.heading(fontSize: 18),
           ),
           content: Text(
-            'You will need to sign in again to access facility inspection logs.',
+            bodyText,
             style: AppTypography.body(
               fontSize: 14,
               color: AppColors.secondaryText,
@@ -103,6 +122,11 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final syncService = context.watch<OfflineSyncService>();
+    final lastSyncedAt = context.select<EquipmentProvider, DateTime?>(
+      (p) => p.lastSyncedAt,
+    );
+    final isOnline = auth.isOnline;
     final user = auth.currentUser;
     final member = auth.currentMembership;
     final pendingCount = auth.isAdmin
@@ -226,26 +250,126 @@ class ProfileScreen extends StatelessWidget {
                     const Divider(),
                     const SizedBox(height: 12),
                     Text(
-                      auth.isLocalFallbackMode
-                          ? 'DATA MODE: LOCAL SEEDED FALLBACK'
-                          : 'DATA MODE: CLOUD FIRESTORE (LIVE SYNC ACTIVE)',
+                      !isOnline
+                          ? 'DATA MODE: OFFLINE MODE (CACHED DATA)'
+                          : (auth.isLocalFallbackMode
+                                ? 'DATA MODE: LOCAL SEEDED FALLBACK'
+                                : 'DATA MODE: CLOUD FIRESTORE (LIVE SYNC ACTIVE)'),
                       style: AppTypography.mono(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: auth.isLocalFallbackMode
-                            ? AppColors.secondaryText
-                            : AppColors.workingText,
+                        color: !isOnline
+                            ? AppColors.calibrationOrangeText
+                            : (auth.isLocalFallbackMode
+                                  ? AppColors.secondaryText
+                                  : AppColors.workingText),
                       ),
                     ),
                     if (auth.isAdmin && member != null) ...[
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
-                        onPressed: () => _editAdminProfile(context, member),
+                        onPressed: isOnline
+                            ? () => _editAdminProfile(context, member)
+                            : null,
                         icon: const Icon(Icons.edit_outlined, size: 18),
                         label: const Text('Edit Profile'),
                       ),
                     ],
                   ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Material(
+                color: AppColors.cardSurface,
+                borderRadius: AppDimensions.borderRadius,
+                child: InkWell(
+                  borderRadius: AppDimensions.borderRadius,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SyncCenterScreen(),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      borderRadius: AppDimensions.borderRadius,
+                      border: Border.all(
+                        color: syncService.hasConflicts
+                            ? AppColors.brokenText.withValues(alpha: 0.45)
+                            : (syncService.hasPending
+                                  ? AppColors.calibrationOrange.withValues(
+                                      alpha: 0.45,
+                                    )
+                                  : AppColors.hairlineBorder),
+                        width: AppDimensions.borderWidth,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: syncService.hasConflicts
+                                ? AppColors.brokenFill
+                                : (syncService.hasPending || !isOnline
+                                      ? AppColors.accentSoftFill
+                                      : AppColors.workingFill),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            syncService.hasConflicts
+                                ? Icons.warning_amber_rounded
+                                : (!isOnline
+                                      ? Icons.cloud_off_outlined
+                                      : Icons.cloud_done_outlined),
+                            color: syncService.hasConflicts
+                                ? AppColors.brokenText
+                                : (syncService.hasPending || !isOnline
+                                      ? AppColors.calibrationOrangeText
+                                      : AppColors.workingText),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Offline Sync & Queue',
+                                style: AppTypography.label(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                syncService.hasConflicts
+                                    ? '${syncService.conflictCount} conflict${syncService.conflictCount == 1 ? '' : 's'} need review'
+                                    : (syncService.hasPending
+                                          ? '${syncService.pendingCount} offline change${syncService.pendingCount == 1 ? '' : 's'} queued'
+                                          : (lastSyncedAt != null
+                                                ? 'All synced · Last sync ${_syncTimeFormat.format(lastSyncedAt)}'
+                                                : 'All offline entries synced')),
+                                style: AppTypography.body(
+                                  fontSize: 12,
+                                  color: syncService.hasConflicts
+                                      ? AppColors.brokenText
+                                      : AppColors.secondaryText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right,
+                          color: AppColors.secondaryText,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               if (auth.isAdmin && member != null && hasPlaceholderProfile) ...[
@@ -281,7 +405,9 @@ class ProfileScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       ElevatedButton.icon(
-                        onPressed: () => _editAdminProfile(context, member),
+                        onPressed: isOnline
+                            ? () => _editAdminProfile(context, member)
+                            : null,
                         icon: const Icon(Icons.badge_outlined, size: 18),
                         label: const Text('Update Name & Staff ID'),
                       ),

@@ -260,6 +260,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final isOnline = auth.isOnline;
     final adminActor = auth.currentMembership;
     final membersProvider = context.watch<AdminMembersProvider>();
 
@@ -345,6 +346,40 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
               ),
             ),
           ),
+          if (!isOnline)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.accentSoftFill,
+                border: Border(
+                  bottom: BorderSide(
+                    color: AppColors.calibrationOrange.withValues(alpha: 0.3),
+                    width: AppDimensions.borderWidth,
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.cloud_off_outlined,
+                    size: 16,
+                    color: AppColors.calibrationOrangeText,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'OFFLINE MODE · Team approvals and role changes require an internet connection.',
+                      style: AppTypography.mono(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.calibrationOrangeText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (membersProvider.errorMessage != null)
             Semantics(
               container: true,
@@ -415,7 +450,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                           return _MemberCard(
                             member: member,
                             isSelf: isSelf,
-                            isMutating: membersProvider.isMutating,
+                            isMutating: membersProvider.isMutating || !isOnline,
                             timestampText: _timestampFormat.format(
                               member.requestedAt,
                             ),

@@ -78,6 +78,27 @@ class AppUser {
     };
   }
 
+  /// JSON-serializable map for local device caching.
+  Map<String, dynamic> toCacheMap() {
+    final normalizedEmail = email.trim().toLowerCase();
+    final normalizedStaffId = staffId.trim().toUpperCase();
+    final cleanOrgIds = orgIds.isEmpty
+        ? <String>[activeOrgId]
+        : List<String>.unmodifiable(orgIds);
+
+    return <String, dynamic>{
+      'uid': uid,
+      'fullName': fullName.trim(),
+      'staffId': normalizedStaffId,
+      'email': normalizedEmail,
+      'activeOrgId': activeOrgId,
+      'orgIds': cleanOrgIds,
+      'schemaVersion': schemaVersion,
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
+    };
+  }
+
   factory AppUser.fromMap(Map<String, dynamic> map, {String? uid}) {
     final activeOrg =
         (map['activeOrgId'] as String?)?.trim().isNotEmpty == true

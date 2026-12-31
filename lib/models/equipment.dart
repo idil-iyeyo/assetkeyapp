@@ -48,6 +48,8 @@ class Equipment {
     DateTime? createdAt,
     String? createdByUid,
     this.isArchived = false,
+    this.isPendingSync = false,
+    this.hasSyncConflict = false,
     this.schemaVersion = AppConfig.schemaVersion,
   }) : assetId = normalizeAssetId(assetId),
        name = name.trim(),
@@ -71,6 +73,13 @@ class Equipment {
   final DateTime createdAt;
   final String createdByUid;
   final bool isArchived;
+
+  /// Transient local UI flag indicating queued offline changes (not stored in Firestore).
+  final bool isPendingSync;
+
+  /// Transient local UI flag indicating an unresolved sync conflict (not stored in Firestore).
+  final bool hasSyncConflict;
+
   final int schemaVersion;
 
   static String normalizeAssetId(String raw) => raw.trim().toUpperCase();
@@ -103,6 +112,8 @@ class Equipment {
     DateTime? createdAt,
     String? createdByUid,
     bool? isArchived,
+    bool? isPendingSync,
+    bool? hasSyncConflict,
     int? schemaVersion,
   }) {
     return Equipment(
@@ -119,8 +130,30 @@ class Equipment {
       createdAt: createdAt ?? this.createdAt,
       createdByUid: createdByUid ?? this.createdByUid,
       isArchived: isArchived ?? this.isArchived,
+      isPendingSync: isPendingSync ?? this.isPendingSync,
+      hasSyncConflict: hasSyncConflict ?? this.hasSyncConflict,
       schemaVersion: schemaVersion ?? this.schemaVersion,
     );
+  }
+
+  /// JSON-serializable map for local device caching (excludes transient UI flags).
+  Map<String, dynamic> toCacheMap() {
+    return <String, dynamic>{
+      'assetId': assetId,
+      'orgId': orgId,
+      'name': name,
+      'roomLocation': roomLocation,
+      'status': status.label,
+      'lastInspectedAt': lastInspectedAt.toIso8601String(),
+      'updatedByUid': updatedByUid,
+      'updatedByName': updatedByName,
+      'updatedByStaffId': updatedByStaffId,
+      'updatedByRole': updatedByRole.value,
+      'createdAt': createdAt.toIso8601String(),
+      'createdByUid': createdByUid,
+      'isArchived': isArchived,
+      'schemaVersion': schemaVersion,
+    };
   }
 
   Map<String, dynamic> toMap({bool useServerTimestamps = false}) {

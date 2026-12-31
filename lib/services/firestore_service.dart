@@ -5,7 +5,52 @@ import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/app_user.dart';
 import 'package:assetkeyapp/models/equipment.dart';
 import 'package:assetkeyapp/models/maintenance_log.dart';
+import 'package:assetkeyapp/models/offline_queue_item.dart';
 import 'package:assetkeyapp/models/org_member.dart';
+
+/// Outcome of attempting to sync a single [OfflineQueueItem] against Firestore.
+class SyncItemOutcome {
+  const SyncItemOutcome._({
+    required this.synced,
+    required this.isConflict,
+    this.conflictReason,
+    this.serverEquipment,
+    this.committedTimestamp,
+    this.errorMessage,
+  });
+
+  factory SyncItemOutcome.synced({DateTime? committedTimestamp}) =>
+      SyncItemOutcome._(
+        synced: true,
+        isConflict: false,
+        committedTimestamp: committedTimestamp,
+      );
+
+  factory SyncItemOutcome.conflict(
+    OfflineConflictReason reason, {
+    Equipment? serverEquipment,
+    String? errorMessage,
+  }) => SyncItemOutcome._(
+    synced: false,
+    isConflict: true,
+    conflictReason: reason,
+    serverEquipment: serverEquipment,
+    errorMessage: errorMessage,
+  );
+
+  factory SyncItemOutcome.failed(String errorMessage) => SyncItemOutcome._(
+    synced: false,
+    isConflict: false,
+    errorMessage: errorMessage,
+  );
+
+  final bool synced;
+  final bool isConflict;
+  final OfflineConflictReason? conflictReason;
+  final Equipment? serverEquipment;
+  final DateTime? committedTimestamp;
+  final String? errorMessage;
+}
 
 /// Multi-tenant Cloud Firestore data layer managing:
 /// - `users/{uid}` (private owner-only PII profile)
@@ -368,13 +413,38 @@ class FirestoreService {
     });
   }
 
-  Future<AppUser?> getUserProfile(String uid) async {
+  Future<AppUser?> getUserProfile(String uid, {bool cacheOnly = false}) async {
     if (_useLocalFallback) {
       return _localUsers[uid];
     }
-    final doc = await _usersRef.doc(uid).get();
-    if (!doc.exists || doc.data() == null) return null;
-    return AppUser.fromMap(doc.data()!, uid: doc.id);
+    final docRef = _usersRef.doc(uid);
+    if (cacheOnly) {
+      try {
+        final cached = await docRef.get(const GetOptions(source: Source.cache));
+        if (!cached.exists || cached.data() == null) return null;
+        return AppUser.fromMap(cached.data()!, uid: cached.id);
+      } catch (_) {
+        return null;
+      }
+    }
+    try {
+      final doc = await docRef.get();
+      if (!doc.exists || doc.data() == null) return null;
+      return AppUser.fromMap(doc.data()!, uid: doc.id);
+    } on FirebaseException catch (e) {
+      if (e.code == 'unavailable' || e.code == 'deadline-exceeded') {
+        try {
+          final cached = await docRef.get(
+            const GetOptions(source: Source.cache),
+          );
+          if (!cached.exists || cached.data() == null) return null;
+          return AppUser.fromMap(cached.data()!, uid: cached.id);
+        } catch (_) {
+          return null;
+        }
+      }
+      rethrow;
+    }
   }
 
   Future<void> updateUserActiveOrg(String uid, String orgId) async {
@@ -718,11 +788,46 @@ class FirestoreService {
         });
   }
 
+  /// Fetches maintenance logs incrementally (`createdAt > after`) so online
+  /// sessions keep the local device cache topped up without burning quota.
+  Future<List<MaintenanceLog>> fetchMaintenanceLogsDelta(
+    String orgId, {
+    DateTime? after,
+    int limit = AppConfig.initialCachedLogsLimit,
+  }) async {
+    if (_useLocalFallback) {
+      final filtered = _localOrgLogs(orgId).where((log) {
+        if (after == null) return true;
+        return log.createdAt.isAfter(after);
+      }).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return filtered.length > limit ? filtered.sublist(0, limit) : filtered;
+    }
+
+    Query<Map<String, dynamic>> query = _logsRef(orgId);
+    if (after != null) {
+      query = query.where(
+        'createdAt',
+        isGreaterThan: Timestamp.fromDate(after),
+      );
+    }
+    final snapshot = await query
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .get();
+    return snapshot.docs
+        .map(
+          (doc) =>
+              MaintenanceLog.fromMap(doc.data(), docId: doc.id, orgId: orgId),
+        )
+        .toList();
+  }
+
   /// Organization-wide live feed of immutable maintenance logs so every
   /// approved worker can see updates logged by teammates in real time.
   Stream<List<MaintenanceLog>> watchFacilityActivityLogs(
     String orgId, {
-    int limit = 100,
+    int limit = AppConfig.initialCachedLogsLimit,
   }) {
     if (_useLocalFallback) {
       return _localStream(() {
@@ -1118,6 +1223,436 @@ class FirestoreService {
     );
 
     await batch.commit();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Transactional Offline Outbox Sync & Conflict Detection
+  // ---------------------------------------------------------------------------
+
+  /// 1-second tolerance avoids false concurrent-update conflicts caused by
+  /// microsecond vs millisecond truncation during JSON cache round-tripping.
+  static bool _isSameBaselineTimestamp(
+    DateTime serverTime,
+    DateTime baselineTime,
+  ) {
+    return (serverTime.millisecondsSinceEpoch -
+                baselineTime.millisecondsSinceEpoch)
+            .abs() <=
+        1000;
+  }
+
+  Future<SyncItemOutcome> syncQueuedCreateEquipment({
+    required OfflineQueueItem item,
+  }) async {
+    final normalizedId = Equipment.normalizeAssetId(item.assetId);
+    if (normalizedId.isEmpty ||
+        !AppConfig.assetIdPattern.hasMatch(normalizedId)) {
+      return SyncItemOutcome.failed(
+        'Invalid Asset ID "$normalizedId". Use A-Z, 0-9, ".", "_", "-".',
+      );
+    }
+
+    final noteText = item.note.trim().isEmpty
+        ? 'Asset registered offline and synced to facility logbook.'
+        : item.note.trim();
+    final now = DateTime.now();
+
+    final equipment = Equipment(
+      assetId: normalizedId,
+      orgId: item.orgId,
+      name: item.equipmentName,
+      roomLocation: item.roomLocation,
+      status: item.newStatus,
+      lastInspectedAt: now,
+      createdAt: now,
+      createdByUid: item.actor.uid,
+      updatedByUid: item.actor.uid,
+      updatedByName: item.actor.fullName,
+      updatedByStaffId: item.actor.staffId,
+      updatedByRole: item.actor.role,
+      isArchived: false,
+      schemaVersion: AppConfig.schemaVersion,
+    );
+
+    if (_useLocalFallback) {
+      final orgEq = _localOrgEquipment(item.orgId);
+      final existing = orgEq[normalizedId];
+      if (existing != null) {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.duplicateAssetId,
+          serverEquipment: existing,
+          errorMessage:
+              'Asset "$normalizedId" was already registered on the server.',
+        );
+      }
+
+      _localLogSequence++;
+      final log = MaintenanceLog(
+        logId: 'LOG-$_localLogSequence',
+        orgId: item.orgId,
+        assetId: normalizedId,
+        equipmentName: equipment.name,
+        actionType: MaintenanceActionType.commissioning,
+        previousStatus: equipment.status,
+        newStatus: equipment.status,
+        note: noteText,
+        performedByUid: item.actor.uid,
+        performedByName: item.actor.fullName,
+        performedByStaffId: item.actor.staffId,
+        performedByRole: item.actor.role,
+        createdAt: now,
+        offlineRecordedAt: item.recordedAt,
+      );
+      orgEq[normalizedId] = equipment;
+      _localOrgLogs(item.orgId).insert(0, log);
+      _notifyLocalListeners();
+      return SyncItemOutcome.synced(committedTimestamp: now);
+    }
+
+    final equipmentDoc = _equipmentRef(item.orgId).doc(normalizedId);
+    final logDoc = _logsRef(item.orgId).doc();
+
+    try {
+      final outcome = await _firestore.runTransaction<SyncItemOutcome>((
+        tx,
+      ) async {
+        final snap = await tx.get(equipmentDoc);
+        if (snap.exists && snap.data() != null) {
+          return SyncItemOutcome.conflict(
+            OfflineConflictReason.duplicateAssetId,
+            serverEquipment: Equipment.fromMap(
+              snap.data()!,
+              docId: snap.id,
+              orgId: item.orgId,
+            ),
+            errorMessage:
+                'Asset "$normalizedId" was already registered on the server.',
+          );
+        }
+
+        tx.set(equipmentDoc, equipment.toMap(useServerTimestamps: true));
+        tx.set(
+          logDoc,
+          MaintenanceLog(
+            logId: logDoc.id,
+            orgId: item.orgId,
+            assetId: normalizedId,
+            equipmentName: equipment.name,
+            actionType: MaintenanceActionType.commissioning,
+            previousStatus: equipment.status,
+            newStatus: equipment.status,
+            note: noteText,
+            performedByUid: item.actor.uid,
+            performedByName: item.actor.fullName,
+            performedByStaffId: item.actor.staffId,
+            performedByRole: item.actor.role,
+            createdAt: now,
+            offlineRecordedAt: item.recordedAt,
+          ).toMap(useServerTimestamp: true),
+        );
+        return SyncItemOutcome.synced(committedTimestamp: now);
+      });
+
+      if (!outcome.synced) return outcome;
+      DateTime committedTime = now;
+      try {
+        final committed = await equipmentDoc.get();
+        if (committed.exists && committed.data() != null) {
+          committedTime = Equipment.fromMap(
+            committed.data()!,
+            docId: committed.id,
+            orgId: item.orgId,
+          ).lastInspectedAt;
+        }
+      } catch (_) {
+        // Fallback to local clock if post-commit timestamp read fails.
+      }
+      return SyncItemOutcome.synced(committedTimestamp: committedTime);
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.permissionDenied,
+          errorMessage: e.message ?? 'Permission denied by security rules.',
+        );
+      }
+      return SyncItemOutcome.failed(e.message ?? e.code);
+    } catch (e) {
+      return SyncItemOutcome.failed(e.toString());
+    }
+  }
+
+  Future<SyncItemOutcome> syncQueuedInspection({
+    required OfflineQueueItem item,
+    bool forceOverride = false,
+  }) async {
+    final normalizedId = Equipment.normalizeAssetId(item.assetId);
+    final cleanNote = item.note.trim();
+    if (item.newStatus.requiresNote && cleanNote.isEmpty) {
+      return SyncItemOutcome.failed(
+        'Descriptive notes are required for ${item.newStatus.label} status.',
+      );
+    }
+    final resolvedNote = cleanNote.isEmpty
+        ? 'Offline inspection completed; status confirmed ${item.newStatus.label}.'
+        : cleanNote;
+    final now = DateTime.now();
+
+    if (_useLocalFallback) {
+      final orgEq = _localOrgEquipment(item.orgId);
+      final serverEq = orgEq[normalizedId];
+      if (serverEq == null) {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.targetMissing,
+          errorMessage: 'Asset "$normalizedId" no longer exists on the server.',
+        );
+      }
+      if (serverEq.isArchived && !forceOverride) {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.assetArchived,
+          serverEquipment: serverEq,
+          errorMessage:
+              'Asset "$normalizedId" was archived while you were offline.',
+        );
+      }
+      if (!forceOverride &&
+          item.baselineLastInspectedAt != null &&
+          !_isSameBaselineTimestamp(
+            serverEq.lastInspectedAt,
+            item.baselineLastInspectedAt!,
+          )) {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.concurrentUpdate,
+          serverEquipment: serverEq,
+          errorMessage:
+              '${serverEq.updatedByCompact} updated "$normalizedId" while you were offline.',
+        );
+      }
+
+      _localLogSequence++;
+      final logEntry = MaintenanceLog(
+        logId: 'LOG-$_localLogSequence',
+        orgId: item.orgId,
+        assetId: normalizedId,
+        equipmentName: serverEq.name,
+        actionType: MaintenanceActionType.inspection,
+        previousStatus: serverEq.status,
+        newStatus: item.newStatus,
+        note: resolvedNote,
+        performedByUid: item.actor.uid,
+        performedByName: item.actor.fullName,
+        performedByStaffId: item.actor.staffId,
+        performedByRole: item.actor.role,
+        createdAt: now,
+        offlineRecordedAt: item.recordedAt,
+      );
+      orgEq[normalizedId] = serverEq.copyWith(
+        status: item.newStatus,
+        lastInspectedAt: now,
+        updatedByUid: item.actor.uid,
+        updatedByName: item.actor.fullName,
+        updatedByStaffId: item.actor.staffId,
+        updatedByRole: item.actor.role,
+      );
+      _localOrgLogs(item.orgId).insert(0, logEntry);
+      _notifyLocalListeners();
+      return SyncItemOutcome.synced(committedTimestamp: now);
+    }
+
+    final equipmentDoc = _equipmentRef(item.orgId).doc(normalizedId);
+    final logDoc = _logsRef(item.orgId).doc();
+
+    try {
+      final outcome = await _firestore.runTransaction<SyncItemOutcome>((
+        tx,
+      ) async {
+        final snap = await tx.get(equipmentDoc);
+        if (!snap.exists || snap.data() == null) {
+          return SyncItemOutcome.conflict(
+            OfflineConflictReason.targetMissing,
+            errorMessage:
+                'Asset "$normalizedId" no longer exists on the server.',
+          );
+        }
+
+        final serverEq = Equipment.fromMap(
+          snap.data()!,
+          docId: snap.id,
+          orgId: item.orgId,
+        );
+        if (serverEq.isArchived && !forceOverride) {
+          return SyncItemOutcome.conflict(
+            OfflineConflictReason.assetArchived,
+            serverEquipment: serverEq,
+            errorMessage:
+                'Asset "$normalizedId" was archived while you were offline.',
+          );
+        }
+        if (!forceOverride &&
+            item.baselineLastInspectedAt != null &&
+            !_isSameBaselineTimestamp(
+              serverEq.lastInspectedAt,
+              item.baselineLastInspectedAt!,
+            )) {
+          return SyncItemOutcome.conflict(
+            OfflineConflictReason.concurrentUpdate,
+            serverEquipment: serverEq,
+            errorMessage:
+                '${serverEq.updatedByCompact} updated "$normalizedId" while you were offline.',
+          );
+        }
+
+        tx.update(equipmentDoc, <String, dynamic>{
+          'status': item.newStatus.label,
+          'lastInspectedAt': FieldValue.serverTimestamp(),
+          'updatedByUid': item.actor.uid,
+          'updatedByName': item.actor.fullName,
+          'updatedByStaffId': item.actor.staffId,
+          'updatedByRole': item.actor.role.value,
+        });
+        tx.set(
+          logDoc,
+          MaintenanceLog(
+            logId: logDoc.id,
+            orgId: item.orgId,
+            assetId: normalizedId,
+            equipmentName: serverEq.name,
+            actionType: MaintenanceActionType.inspection,
+            previousStatus: serverEq.status,
+            newStatus: item.newStatus,
+            note: resolvedNote,
+            performedByUid: item.actor.uid,
+            performedByName: item.actor.fullName,
+            performedByStaffId: item.actor.staffId,
+            performedByRole: item.actor.role,
+            createdAt: now,
+            offlineRecordedAt: item.recordedAt,
+          ).toMap(useServerTimestamp: true),
+        );
+        return SyncItemOutcome.synced(committedTimestamp: now);
+      });
+
+      if (!outcome.synced) return outcome;
+      DateTime committedTime = now;
+      try {
+        final committed = await equipmentDoc.get();
+        if (committed.exists && committed.data() != null) {
+          committedTime = Equipment.fromMap(
+            committed.data()!,
+            docId: committed.id,
+            orgId: item.orgId,
+          ).lastInspectedAt;
+        }
+      } catch (_) {
+        // Fallback to local clock if post-commit timestamp read fails.
+      }
+      return SyncItemOutcome.synced(committedTimestamp: committedTime);
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.permissionDenied,
+          errorMessage: e.message ?? 'Permission denied by security rules.',
+        );
+      }
+      return SyncItemOutcome.failed(e.message ?? e.code);
+    } catch (e) {
+      return SyncItemOutcome.failed(e.toString());
+    }
+  }
+
+  /// Appends an immutable `offline_note` log without modifying the live
+  /// equipment document (used when keeping the teammate's newer server status).
+  Future<SyncItemOutcome> appendConflictNoteOnly({
+    required OfflineQueueItem item,
+  }) async {
+    final normalizedId = Equipment.normalizeAssetId(item.assetId);
+    final resolvedNote = item.note.trim().isEmpty
+        ? 'Offline check recorded as ${item.newStatus.label} (server status kept).'
+        : item.note.trim();
+    final now = DateTime.now();
+
+    if (_useLocalFallback) {
+      final serverEq = _localOrgEquipment(item.orgId)[normalizedId];
+      if (serverEq == null) {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.targetMissing,
+          errorMessage: 'Asset "$normalizedId" no longer exists on the server.',
+        );
+      }
+
+      _localLogSequence++;
+      _localOrgLogs(item.orgId).insert(
+        0,
+        MaintenanceLog(
+          logId: 'LOG-$_localLogSequence',
+          orgId: item.orgId,
+          assetId: normalizedId,
+          equipmentName: serverEq.name,
+          actionType: MaintenanceActionType.offlineNote,
+          previousStatus: item.previousStatus,
+          newStatus: item.newStatus,
+          note: resolvedNote,
+          performedByUid: item.actor.uid,
+          performedByName: item.actor.fullName,
+          performedByStaffId: item.actor.staffId,
+          performedByRole: item.actor.role,
+          createdAt: now,
+          offlineRecordedAt: item.recordedAt,
+        ),
+      );
+      _notifyLocalListeners();
+      return SyncItemOutcome.synced(committedTimestamp: now);
+    }
+
+    final equipmentDoc = _equipmentRef(item.orgId).doc(normalizedId);
+    final logDoc = _logsRef(item.orgId).doc();
+
+    try {
+      return await _firestore.runTransaction<SyncItemOutcome>((tx) async {
+        final snap = await tx.get(equipmentDoc);
+        if (!snap.exists || snap.data() == null) {
+          return SyncItemOutcome.conflict(
+            OfflineConflictReason.targetMissing,
+            errorMessage:
+                'Asset "$normalizedId" no longer exists on the server.',
+          );
+        }
+        final serverEq = Equipment.fromMap(
+          snap.data()!,
+          docId: snap.id,
+          orgId: item.orgId,
+        );
+        tx.set(
+          logDoc,
+          MaintenanceLog(
+            logId: logDoc.id,
+            orgId: item.orgId,
+            assetId: normalizedId,
+            equipmentName: serverEq.name,
+            actionType: MaintenanceActionType.offlineNote,
+            previousStatus: item.previousStatus,
+            newStatus: item.newStatus,
+            note: resolvedNote,
+            performedByUid: item.actor.uid,
+            performedByName: item.actor.fullName,
+            performedByStaffId: item.actor.staffId,
+            performedByRole: item.actor.role,
+            createdAt: now,
+            offlineRecordedAt: item.recordedAt,
+          ).toMap(useServerTimestamp: true),
+        );
+        return SyncItemOutcome.synced(committedTimestamp: now);
+      });
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        return SyncItemOutcome.conflict(
+          OfflineConflictReason.permissionDenied,
+          errorMessage: e.message ?? 'Permission denied by security rules.',
+        );
+      }
+      return SyncItemOutcome.failed(e.message ?? e.code);
+    } catch (e) {
+      return SyncItemOutcome.failed(e.toString());
+    }
   }
 
   /// Explicit Admin-only helper that loads 5 sample lab records into an empty

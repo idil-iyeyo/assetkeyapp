@@ -7,6 +7,7 @@ import 'package:assetkeyapp/providers/auth_provider.dart';
 import 'package:assetkeyapp/screens/account_gate_screen.dart';
 import 'package:assetkeyapp/screens/login_screen.dart';
 import 'package:assetkeyapp/screens/main_shell_screen.dart';
+import 'package:assetkeyapp/screens/offline_gate_screen.dart';
 import 'package:assetkeyapp/screens/splash_screen.dart';
 
 /// Declarative root router driven by [AuthProvider.gateState].
@@ -23,6 +24,7 @@ class _AuthGateRouterState extends State<AuthGateRouter> {
   bool _minSplashElapsed = false;
   Timer? _splashTimer;
   AuthGateState? _lastGateState;
+  bool? _lastShowingOfflineGate;
 
   @override
   void initState() {
@@ -47,18 +49,32 @@ class _AuthGateRouterState extends State<AuthGateRouter> {
     final isInitializing = context.select<AuthProvider, bool>(
       (p) => p.isInitializing,
     );
+    final isOnline = context.select<AuthProvider, bool>(
+      (p) => p.isOnline,
+    );
 
     final effectiveGate =
         (!_minSplashElapsed || isInitializing)
         ? AuthGateState.initializing
         : gateState;
 
-    if (_lastGateState != null &&
+    final showingOfflineGate =
+        effectiveGate == AuthGateState.signedOut && !isOnline;
+
+    final gateChanged =
+        _lastGateState != null &&
         _lastGateState != effectiveGate &&
-        effectiveGate != AuthGateState.initializing) {
-      final previous = _lastGateState;
+        effectiveGate != AuthGateState.initializing;
+    final offlineGateChanged =
+        _lastShowingOfflineGate != null &&
+        _lastShowingOfflineGate != showingOfflineGate &&
+        effectiveGate != AuthGateState.initializing;
+
+    if (gateChanged || offlineGateChanged) {
+      final previousGate = _lastGateState;
       _lastGateState = effectiveGate;
-      if (previous != AuthGateState.initializing) {
+      _lastShowingOfflineGate = showingOfflineGate;
+      if (previousGate != AuthGateState.initializing) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           Navigator.of(context).popUntil((route) => route.isFirst);
@@ -66,6 +82,11 @@ class _AuthGateRouterState extends State<AuthGateRouter> {
       }
     } else {
       _lastGateState = effectiveGate;
+      _lastShowingOfflineGate = showingOfflineGate;
+    }
+
+    if (showingOfflineGate) {
+      return const OfflineGateScreen();
     }
 
     return switch (effectiveGate) {

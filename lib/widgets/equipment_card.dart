@@ -98,6 +98,39 @@ class EquipmentCard extends StatelessWidget {
                     StatusBadge(status: equipment.status, compact: true),
                 ],
               ),
+              if (equipment.hasSyncConflict || equipment.isPendingSync) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: equipment.hasSyncConflict
+                        ? AppColors.brokenFill
+                        : AppColors.accentSoftFill,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: (equipment.hasSyncConflict
+                              ? AppColors.brokenText
+                              : AppColors.calibrationOrange)
+                          .withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Text(
+                    equipment.hasSyncConflict
+                        ? 'SYNC CONFLICT'
+                        : 'PENDING SYNC',
+                    style: AppTypography.mono(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: equipment.hasSyncConflict
+                          ? AppColors.brokenText
+                          : AppColors.calibrationOrangeText,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,

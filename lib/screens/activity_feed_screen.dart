@@ -364,13 +364,76 @@ class ActivityLogCard extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                timestampText,
+                                log.offlineRecordedAt != null &&
+                                        !log.isPendingSync
+                                    ? 'Recorded ${DateFormat('yyyy-MM-dd HH:mm').format(log.offlineRecordedAt!)} · Synced ${DateFormat('HH:mm').format(log.createdAt)}'
+                                    : timestampText,
                                 style: AppTypography.mono(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.secondaryText,
                                 ),
                               ),
+                              if (log.hasSyncConflict)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.brokenFill,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'CONFLICT',
+                                    style: AppTypography.mono(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.brokenText,
+                                    ),
+                                  ),
+                                )
+                              else if (log.isPendingSync)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.accentSoftFill,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'PENDING SYNC',
+                                    style: AppTypography.mono(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.calibrationOrangeText,
+                                    ),
+                                  ),
+                                )
+                              else if (log.offlineRecordedAt != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.subtleSurface,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: AppColors.hairlineBorder,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'OFFLINE',
+                                    style: AppTypography.mono(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primarySlate,
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                           const SizedBox(height: 8),

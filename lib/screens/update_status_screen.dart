@@ -56,7 +56,7 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
     final equipmentProvider = context.read<EquipmentProvider>();
 
     try {
-      await equipmentProvider.logInspection(
+      final queuedOffline = await equipmentProvider.logInspection(
         assetId: widget.equipment.assetId,
         equipmentName: widget.equipment.name,
         previousStatus: widget.equipment.status,
@@ -68,7 +68,9 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'LOG COMMITTED // ${widget.equipment.assetId} -> ${_selectedStatus.label.toUpperCase()}',
+            queuedOffline
+                ? 'QUEUED OFFLINE // ${widget.equipment.assetId} -> ${_selectedStatus.label.toUpperCase()}'
+                : 'LOG COMMITTED // ${widget.equipment.assetId} -> ${_selectedStatus.label.toUpperCase()}',
           ),
         ),
       );
@@ -89,6 +91,7 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
     final isSaving = context.select<EquipmentProvider, bool>(
       (p) => p.isMutating,
     );
+    final isOnline = context.select<AuthProvider, bool>((p) => p.isOnline);
     final noteRequired = _selectedStatus.requiresNote;
 
     return Scaffold(
@@ -108,6 +111,43 @@ class _UpdateStatusScreenState extends State<UpdateStatusScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (!isOnline) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoftFill,
+                      borderRadius: AppDimensions.borderRadius,
+                      border: Border.all(
+                        color: AppColors.calibrationOrange.withValues(
+                          alpha: 0.3,
+                        ),
+                        width: AppDimensions.borderWidth,
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.cloud_off_outlined,
+                          size: 16,
+                          color: AppColors.calibrationOrangeText,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'OFFLINE MODE · Inspection will be saved locally and auto-synced when online.',
+                            style: AppTypography.mono(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.calibrationOrangeText,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 // Locked Read-Only Equipment Header Card
                 Container(
                   padding: const EdgeInsets.all(14),
