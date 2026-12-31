@@ -652,6 +652,58 @@ void main() {
       },
     );
 
+    test(
+      'replaceMaintenanceLogsWindow evicts ghost logs inside authoritative window while keeping older cache',
+      () async {
+        const orgId = AppConfig.defaultOrgId;
+        final cache = LocalCacheStore.inMemory();
+        final baseTime = DateTime.utc(2026, 12, 31, 15, 0);
+
+        MaintenanceLog makeLog(String id, int minuteOffset) => MaintenanceLog(
+          logId: id,
+          orgId: orgId,
+          assetId: 'TEST-1',
+          equipmentName: 'Test Unit',
+          actionType: MaintenanceActionType.deletionRequested,
+          previousStatus: EquipmentStatus.working,
+          newStatus: EquipmentStatus.working,
+          note: 'Note $id',
+          performedByUid: 'uid-tech',
+          performedByName: 'Tech One',
+          performedByStaffId: 'TECH-01',
+          performedByRole: MemberRole.technician,
+          createdAt: baseTime.add(Duration(minutes: minuteOffset)),
+        );
+
+        await cache.mergeMaintenanceLogs(orgId, [
+          makeLog('OLD-1', 1),
+          makeLog('REAL-1', 10),
+          makeLog('GHOST-1', 20),
+          makeLog('GHOST-2', 30),
+        ]);
+
+        // Partial window (< windowLimit) evicts all ghosts.
+        final partial = await cache.replaceMaintenanceLogsWindow(
+          orgId,
+          [makeLog('REAL-1', 10)],
+          windowLimit: 5,
+        );
+        expect(partial.map((l) => l.logId).toList(), ['REAL-1']);
+
+        // Full window preserves strictly older cached logs while evicting ghosts inside window.
+        await cache.mergeMaintenanceLogs(orgId, [
+          makeLog('OLD-1', 1),
+          makeLog('GHOST-IN-WINDOW', 15),
+        ]);
+        final full = await cache.replaceMaintenanceLogsWindow(
+          orgId,
+          [makeLog('REAL-2', 25), makeLog('REAL-1', 10)],
+          windowLimit: 2,
+        );
+        expect(full.map((l) => l.logId).toList(), ['REAL-2', 'REAL-1', 'OLD-1']);
+      },
+    );
+
     testWidgets(
       'Release-mode guardrails disable sandbox seeding and StartupFailureApp respects Dark Mode',
       (WidgetTester tester) async {

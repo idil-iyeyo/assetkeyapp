@@ -127,45 +127,25 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isAuthenticated() && request.auth.token.email_verified == true;
+      return request.auth != null && request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+      return request.auth != null && request.auth.uid == userId;
     }
 
     function hasExactKeys(data, fields) {
-      return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
+      let keys = data.keys();
+      return keys.hasAll(fields) && keys.hasOnly(fields);
     }
 
     function areImmutableFieldsUnchanged(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
-    function isOptionalTimestamp(data, field) {
-      return !(field in data) ||
-        data[field] == null ||
-        data[field] is timestamp;
-    }
-
-    function isOptionalString(data, field, minLen, maxLen) {
-      return !(field in data) ||
-        data[field] == null ||
-        (data[field] is string &&
-          data[field].size() >= minLen &&
-          data[field].size() <= maxLen);
-    }
-
-    function isOptionalBool(data, field) {
-      return !(field in data) ||
-        data[field] == null ||
-        data[field] is bool;
-    }
-
-    function isOptionalStaffId(data, field) {
-      return !(field in data) ||
-        data[field] == null ||
-        isValidStaffId(data[field]);
+    // Compact validator for optional nullable strings with min length 1.
+    function optStr(val, maxLen) {
+      return val == null || (val is string && val.size() >= 1 && val.size() <= maxLen);
     }
 
     function isValidEmail(email) {
@@ -176,7 +156,7 @@ service cloud.firestore {
     }
 
     function emailMatchesAuth(email) {
-      return isAuthenticated() &&
+      return request.auth != null &&
         request.auth.token.email is string &&
         email is string &&
         email.lower() == request.auth.token.email.lower();
@@ -194,72 +174,38 @@ service cloud.firestore {
       return id is string && id.matches("^[A-Z0-9._-]{1,64}$");
     }
 
-    function isValidEquipmentStatus(status) {
-      return status is string && status in ['Working', 'Needs Service', 'Broken'];
-    }
-
-    function isValidMemberRole(role) {
-      return role is string && role in ['admin', 'technician', 'viewer'];
-    }
-
     function isValidWriterRole(role) {
-      return role is string && role in ['admin', 'technician'];
+      return role in ['admin', 'technician'];
     }
 
-    function isValidMembershipStatus(status) {
-      return status is string &&
-        status in [
-          'pending',
-          'approved',
-          'rejected',
-          'suspended',
-          'pending_deletion',
-          'deleted'
-        ];
-    }
-
-    function isValidDeletionRequestStatus(status) {
-      return status is string && status in ['pending', 'approved'];
-    }
-
-    function isValidActionType(actionType) {
-      return actionType is string &&
-        actionType in [
-          'commissioning',
-          'inspection',
-          'metadata_update',
-          'offline_note',
-          'deletion_requested',
-          'deletion_denied',
-          'deleted'
-        ];
-    }
-
-    // Deep inspection for `orgIds` (size 1..20) without CEL loops.
-    function isValidOrgIdsList(ids) {
-      return ids is list &&
-        ids.size() >= 1 &&
-        ids.size() <= 20 &&
+    // Deep inspection for `orgIds` (size 1..20) with `ids.size()` computed once.
+    function isValidOrgIdsListSized(ids, n) {
+      return n >= 1 &&
+        n <= 20 &&
         isValidOrgId(ids[0]) &&
-        (ids.size() <= 1 || isValidOrgId(ids[1])) &&
-        (ids.size() <= 2 || isValidOrgId(ids[2])) &&
-        (ids.size() <= 3 || isValidOrgId(ids[3])) &&
-        (ids.size() <= 4 || isValidOrgId(ids[4])) &&
-        (ids.size() <= 5 || isValidOrgId(ids[5])) &&
-        (ids.size() <= 6 || isValidOrgId(ids[6])) &&
-        (ids.size() <= 7 || isValidOrgId(ids[7])) &&
-        (ids.size() <= 8 || isValidOrgId(ids[8])) &&
-        (ids.size() <= 9 || isValidOrgId(ids[9])) &&
-        (ids.size() <= 10 || isValidOrgId(ids[10])) &&
-        (ids.size() <= 11 || isValidOrgId(ids[11])) &&
-        (ids.size() <= 12 || isValidOrgId(ids[12])) &&
-        (ids.size() <= 13 || isValidOrgId(ids[13])) &&
-        (ids.size() <= 14 || isValidOrgId(ids[14])) &&
-        (ids.size() <= 15 || isValidOrgId(ids[15])) &&
-        (ids.size() <= 16 || isValidOrgId(ids[16])) &&
-        (ids.size() <= 17 || isValidOrgId(ids[17])) &&
-        (ids.size() <= 18 || isValidOrgId(ids[18])) &&
-        (ids.size() <= 19 || isValidOrgId(ids[19]));
+        (n <= 1 || isValidOrgId(ids[1])) &&
+        (n <= 2 || isValidOrgId(ids[2])) &&
+        (n <= 3 || isValidOrgId(ids[3])) &&
+        (n <= 4 || isValidOrgId(ids[4])) &&
+        (n <= 5 || isValidOrgId(ids[5])) &&
+        (n <= 6 || isValidOrgId(ids[6])) &&
+        (n <= 7 || isValidOrgId(ids[7])) &&
+        (n <= 8 || isValidOrgId(ids[8])) &&
+        (n <= 9 || isValidOrgId(ids[9])) &&
+        (n <= 10 || isValidOrgId(ids[10])) &&
+        (n <= 11 || isValidOrgId(ids[11])) &&
+        (n <= 12 || isValidOrgId(ids[12])) &&
+        (n <= 13 || isValidOrgId(ids[13])) &&
+        (n <= 14 || isValidOrgId(ids[14])) &&
+        (n <= 15 || isValidOrgId(ids[15])) &&
+        (n <= 16 || isValidOrgId(ids[16])) &&
+        (n <= 17 || isValidOrgId(ids[17])) &&
+        (n <= 18 || isValidOrgId(ids[18])) &&
+        (n <= 19 || isValidOrgId(ids[19]));
+    }
+
+    function isValidOrgIdsList(ids) {
+      return ids is list && isValidOrgIdsListSized(ids, ids.size());
     }
 
     // Document path builders (cached by Firestore per unique path per evaluation).
@@ -283,36 +229,33 @@ service cloud.firestore {
       return get(memberPath(orgId, uid)).data;
     }
 
-    // Trusted RBAC checks derived exclusively from live `members/{uid}` document.
+    // Trusted RBAC checks derived exclusively from a single read of `members/{uid}`.
     // Requiring `status == 'approved'` instantly revokes all access for
     // `pending_deletion` and `deleted` accounts.
+    function isApprovedMemberData(caller) {
+      return caller.status == 'approved' && caller.role in ['admin', 'technician', 'viewer'];
+    }
+
+    function isOrgAdminData(caller) {
+      return caller.status == 'approved' && caller.role == 'admin';
+    }
+
     function isApprovedMember(orgId) {
       return isVerifiedUser() &&
         isValidOrgId(orgId) &&
         hasMemberDoc(orgId, request.auth.uid) &&
-        getMemberData(orgId, request.auth.uid).status == 'approved' &&
-        isValidMemberRole(getMemberData(orgId, request.auth.uid).role);
-    }
-
-    function isApprovedWriter(orgId) {
-      return isVerifiedUser() &&
-        isValidOrgId(orgId) &&
-        hasMemberDoc(orgId, request.auth.uid) &&
-        getMemberData(orgId, request.auth.uid).status == 'approved' &&
-        isValidWriterRole(getMemberData(orgId, request.auth.uid).role);
+        isApprovedMemberData(getMemberData(orgId, request.auth.uid));
     }
 
     function isOrgAdmin(orgId) {
       return isVerifiedUser() &&
         isValidOrgId(orgId) &&
         hasMemberDoc(orgId, request.auth.uid) &&
-        getMemberData(orgId, request.auth.uid).status == 'approved' &&
-        getMemberData(orgId, request.auth.uid).role == 'admin';
+        isOrgAdminData(getMemberData(orgId, request.auth.uid));
     }
 
-    // Anti-spoofing check binding actor snapshot fields to live caller member doc.
-    function actorMatchesCallerMember(orgId, uid, fullName, staffId, role) {
-      let caller = getMemberData(orgId, request.auth.uid);
+    // Anti-spoofing check binding actor snapshot fields to already-fetched caller member doc.
+    function actorMatchesCaller(uid, fullName, staffId, role, caller) {
       return uid == request.auth.uid &&
         uid == caller.uid &&
         fullName == caller.fullName &&
@@ -354,28 +297,35 @@ service cloud.firestore {
 
     // Atomic batch consistency check verifying a new maintenance log doc is
     // created alongside every equipment create/update via `lastLogId`.
+    // String type and 1..128 length are already enforced by `isValidEquipment`.
+    function auditLogDocMatches(assetId, afterLog) {
+      return afterLog.assetId == assetId &&
+        afterLog.performedByUid == request.auth.uid &&
+        afterLog.createdAt == request.time;
+    }
+
     function hasMatchingAuditLogDoc(orgId, assetId, logId) {
       let logPath = maintenanceLogPath(orgId, logId);
       return !exists(logPath) &&
         existsAfter(logPath) &&
-        getAfter(logPath).data.assetId == assetId &&
-        getAfter(logPath).data.performedByUid == request.auth.uid &&
-        getAfter(logPath).data.createdAt == request.time;
+        auditLogDocMatches(assetId, getAfter(logPath).data);
     }
 
     function hasMatchingAuditLogWrite(orgId, assetId, eqData) {
-      return 'lastLogId' in eqData &&
-        eqData.lastLogId is string &&
-        eqData.lastLogId.size() >= 1 &&
-        eqData.lastLogId.size() <= 128 &&
-        eqData.lastLogId.matches("^[^/]+$") &&
-        eqData.lastLogId != '.' &&
-        eqData.lastLogId != '..' &&
-        hasMatchingAuditLogDoc(orgId, assetId, eqData.lastLogId);
+      let logId = eqData.get('lastLogId', null);
+      return logId is string &&
+        logId.matches("^[^/]+$") &&
+        logId != '.' &&
+        logId != '..' &&
+        hasMatchingAuditLogDoc(orgId, assetId, logId);
     }
 
     // Server-side sole-admin guard verifying a distinct peer admin exists and
     // remains approved after the write/batch completes.
+    function isApprovedPeerAdminDoc(peer) {
+      return peer.role == 'admin' && peer.status == 'approved';
+    }
+
     function hasApprovedPeerAdminAfter(orgId, userId, peerAdminUid) {
       let peerPath = memberPath(orgId, peerAdminUid);
       return peerAdminUid != userId &&
@@ -383,27 +333,51 @@ service cloud.firestore {
         peerAdminUid != '.' &&
         peerAdminUid != '..' &&
         hasMemberDoc(orgId, peerAdminUid) &&
-        getAfter(peerPath).data.role == 'admin' &&
-        getAfter(peerPath).data.status == 'approved';
+        existsAfter(peerPath) &&
+        isApprovedPeerAdminDoc(getAfter(peerPath).data);
     }
 
-    // Atomic batch consistency check verifying equipment doc was updated alongside log.
-    function equipmentMatchesAfterLog(orgId, logData) {
+    // Atomic batch consistency check combining after-equipment field verification
+    // and action-type constraints using a single `getAfter(eqPath)` read.
+    function matchesAfterEquipmentData(eqPath, logData, caller, afterEq) {
+      let action = logData.actionType;
+      return afterEq.status == logData.newStatus &&
+        afterEq.updatedByUid == request.auth.uid &&
+        afterEq.lastInspectedAt == request.time &&
+        (
+          (action == 'deleted' &&
+            caller.role == 'admin' &&
+            afterEq.get('isDeleted', false) == true) ||
+          (action == 'deletion_denied' &&
+            caller.role == 'admin' &&
+            exists(eqPath) &&
+            get(eqPath).data.get('deletionRequestStatus', null) == 'pending' &&
+            afterEq.get('deletionRequestStatus', null) == null) ||
+          (action == 'deletion_requested' &&
+            afterEq.get('deletionRequestStatus', null) == 'pending' &&
+            afterEq.get('isDeleted', false) == false) ||
+          (!(action in ['deleted', 'deletion_denied', 'deletion_requested']) &&
+            afterEq.get('isDeleted', false) == false)
+        );
+    }
+
+    function matchesAfterEquipmentForLog(orgId, logData, caller) {
       let eqPath = equipmentPath(orgId, logData.assetId);
       return existsAfter(eqPath) &&
-        getAfter(eqPath).data.status == logData.newStatus &&
-        getAfter(eqPath).data.updatedByUid == request.auth.uid &&
-        getAfter(eqPath).data.lastInspectedAt == request.time;
+        matchesAfterEquipmentData(eqPath, logData, caller, getAfter(eqPath).data);
     }
 
     // Ensures an `offline_note` audit log targets an existing, non-deleted
     // equipment doc and cannot mutate that equipment doc within the same write/batch.
+    function isEquipmentUnchanged(beforeEq, afterEq) {
+      return beforeEq.get('isDeleted', false) == false && afterEq == beforeEq;
+    }
+
     function equipmentUnchangedForOfflineNote(orgId, assetId) {
       let eqPath = equipmentPath(orgId, assetId);
       return exists(eqPath) &&
         existsAfter(eqPath) &&
-        get(eqPath).data.get('isDeleted', false) == false &&
-        getAfter(eqPath).data == get(eqPath).data;
+        isEquipmentUnchanged(get(eqPath).data, getAfter(eqPath).data);
     }
 
     // ===============================================================
@@ -431,7 +405,7 @@ service cloud.firestore {
         isValidOrgIdsList(data.orgIds) &&
         data.schemaVersion is int && data.schemaVersion == 1 &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp && data.updatedAt == request.time;
+        data.updatedAt == request.time;
     }
 
     function isValidOrg(data, orgId) {
@@ -442,16 +416,17 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ]) &&
-        isValidOrgId(orgId) &&
-        data.orgId is string && data.orgId == orgId &&
+        data.orgId == orgId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         data.schemaVersion is int && data.schemaVersion == 1 &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp && data.updatedAt == request.time;
+        data.updatedAt == request.time;
     }
 
+    // Caller must verify `isValidOrgId(orgId)` prior to calling `isValidMember`.
     function isValidMember(data, orgId, userId) {
-      return data.keys().hasAll([
+      let keys = data.keys();
+      return keys.hasAll([
           'uid',
           'orgId',
           'fullName',
@@ -466,7 +441,7 @@ service cloud.firestore {
           'statusReason',
           'schemaVersion'
         ]) &&
-        data.keys().hasOnly([
+        keys.hasOnly([
           'uid',
           'orgId',
           'fullName',
@@ -487,40 +462,39 @@ service cloud.firestore {
           'deletedByUid',
           'deletedByName'
         ]) &&
-        isValidOrgId(orgId) &&
         data.uid is string && data.uid == userId &&
         data.uid.size() >= 1 && data.uid.size() <= 128 &&
-        data.orgId is string && data.orgId == orgId &&
+        data.orgId == orgId &&
         data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
         isValidStaffId(data.staffId) &&
         isValidEmail(data.email) &&
-        isValidMemberRole(data.role) &&
-        isValidMembershipStatus(data.status) &&
+        data.role in ['admin', 'technician', 'viewer'] &&
+        data.status in [
+          'pending',
+          'approved',
+          'rejected',
+          'suspended',
+          'pending_deletion',
+          'deleted'
+        ] &&
         data.requestedAt is timestamp &&
         (data.reviewedAt == null || data.reviewedAt is timestamp) &&
-        (data.reviewedByUid == null ||
-          (data.reviewedByUid is string &&
-            data.reviewedByUid.size() >= 1 &&
-            data.reviewedByUid.size() <= 128)) &&
-        (data.reviewedByName == null ||
-          (data.reviewedByName is string &&
-            data.reviewedByName.size() >= 1 &&
-            data.reviewedByName.size() <= 100)) &&
-        (data.statusReason == null ||
-          (data.statusReason is string &&
-            data.statusReason.size() >= 1 &&
-            data.statusReason.size() <= 300)) &&
+        optStr(data.reviewedByUid, 128) &&
+        optStr(data.reviewedByName, 100) &&
+        optStr(data.statusReason, 300) &&
         data.schemaVersion is int && data.schemaVersion == 1 &&
-        isOptionalTimestamp(data, 'deletionRequestedAt') &&
-        isOptionalString(data, 'deletionRequestReason', 1, 300) &&
-        isOptionalString(data, 'peerAdminUid', 1, 128) &&
-        isOptionalTimestamp(data, 'deletedAt') &&
-        isOptionalString(data, 'deletedByUid', 1, 128) &&
-        isOptionalString(data, 'deletedByName', 1, 100);
+        (data.get('deletionRequestedAt', null) == null || data.deletionRequestedAt is timestamp) &&
+        optStr(data.get('deletionRequestReason', null), 300) &&
+        optStr(data.get('peerAdminUid', null), 128) &&
+        (data.get('deletedAt', null) == null || data.deletedAt is timestamp) &&
+        optStr(data.get('deletedByUid', null), 128) &&
+        optStr(data.get('deletedByName', null), 100);
     }
 
+    // Caller must verify `isValidOrgId(orgId)` prior to calling `isValidEquipment`.
     function isValidEquipment(data, orgId, assetId) {
-      return data.keys().hasAll([
+      let keys = data.keys();
+      return keys.hasAll([
           'assetId',
           'orgId',
           'name',
@@ -536,7 +510,7 @@ service cloud.firestore {
           'isArchived',
           'schemaVersion'
         ]) &&
-        data.keys().hasOnly([
+        keys.hasOnly([
           'assetId',
           'orgId',
           'name',
@@ -565,41 +539,41 @@ service cloud.firestore {
           'deletionRequestedByStaffId',
           'deletionRequestReason'
         ]) &&
-        isValidOrgId(orgId) &&
         isValidAssetId(assetId) &&
-        data.assetId is string && data.assetId == assetId &&
-        data.orgId is string && data.orgId == orgId &&
+        data.assetId == assetId &&
+        data.orgId == orgId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         data.roomLocation is string && data.roomLocation.size() >= 1 && data.roomLocation.size() <= 120 &&
-        isValidEquipmentStatus(data.status) &&
-        data.lastInspectedAt is timestamp && data.lastInspectedAt == request.time &&
+        data.status in ['Working', 'Needs Service', 'Broken'] &&
+        data.lastInspectedAt == request.time &&
         data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
         data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 100 &&
         isValidStaffId(data.updatedByStaffId) &&
-        isValidWriterRole(data.updatedByRole) &&
+        data.updatedByRole in ['admin', 'technician'] &&
         data.createdAt is timestamp &&
         data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
         data.isArchived is bool &&
         data.schemaVersion is int && data.schemaVersion == 1 &&
-        isOptionalString(data, 'lastLogId', 1, 128) &&
-        isOptionalBool(data, 'isDeleted') &&
-        isOptionalTimestamp(data, 'deletedAt') &&
-        isOptionalString(data, 'deletedByUid', 1, 128) &&
-        isOptionalString(data, 'deletedByName', 1, 100) &&
-        isOptionalStaffId(data, 'deletedByStaffId') &&
-        isOptionalString(data, 'deletionReason', 1, 300) &&
-        (!('deletionRequestStatus' in data) ||
-          data.deletionRequestStatus == null ||
-          isValidDeletionRequestStatus(data.deletionRequestStatus)) &&
-        isOptionalTimestamp(data, 'deletionRequestedAt') &&
-        isOptionalString(data, 'deletionRequestedByUid', 1, 128) &&
-        isOptionalString(data, 'deletionRequestedByName', 1, 100) &&
-        isOptionalStaffId(data, 'deletionRequestedByStaffId') &&
-        isOptionalString(data, 'deletionRequestReason', 1, 300);
+        optStr(data.get('lastLogId', null), 128) &&
+        (data.get('isDeleted', null) == null || data.isDeleted is bool) &&
+        (data.get('deletedAt', null) == null || data.deletedAt is timestamp) &&
+        optStr(data.get('deletedByUid', null), 128) &&
+        optStr(data.get('deletedByName', null), 100) &&
+        (data.get('deletedByStaffId', null) == null || isValidStaffId(data.deletedByStaffId)) &&
+        optStr(data.get('deletionReason', null), 300) &&
+        (data.get('deletionRequestStatus', null) == null ||
+          data.deletionRequestStatus in ['pending', 'approved']) &&
+        (data.get('deletionRequestedAt', null) == null || data.deletionRequestedAt is timestamp) &&
+        optStr(data.get('deletionRequestedByUid', null), 128) &&
+        optStr(data.get('deletionRequestedByName', null), 100) &&
+        (data.get('deletionRequestedByStaffId', null) == null || isValidStaffId(data.deletionRequestedByStaffId)) &&
+        optStr(data.get('deletionRequestReason', null), 300);
     }
 
+    // Caller must verify `isValidOrgId(orgId)` prior to calling `isValidMaintenanceLog`.
     function isValidMaintenanceLog(data, orgId, logId) {
-      return data.keys().hasAll([
+      let keys = data.keys();
+      return keys.hasAll([
           'logId',
           'orgId',
           'assetId',
@@ -615,7 +589,7 @@ service cloud.firestore {
           'createdAt',
           'schemaVersion'
         ]) &&
-        data.keys().hasOnly([
+        keys.hasOnly([
           'logId',
           'orgId',
           'assetId',
@@ -632,113 +606,95 @@ service cloud.firestore {
           'schemaVersion',
           'offlineRecordedAt'
         ]) &&
-        isValidOrgId(orgId) &&
         data.logId is string && data.logId == logId &&
         data.logId.size() >= 1 && data.logId.size() <= 128 &&
-        data.orgId is string && data.orgId == orgId &&
+        data.orgId == orgId &&
         isValidAssetId(data.assetId) &&
         data.equipmentName is string && data.equipmentName.size() >= 1 && data.equipmentName.size() <= 120 &&
-        isValidActionType(data.actionType) &&
-        isValidEquipmentStatus(data.previousStatus) &&
-        isValidEquipmentStatus(data.newStatus) &&
+        data.actionType in [
+          'commissioning',
+          'inspection',
+          'metadata_update',
+          'offline_note',
+          'deletion_requested',
+          'deletion_denied',
+          'deleted'
+        ] &&
+        data.previousStatus in ['Working', 'Needs Service', 'Broken'] &&
+        data.newStatus in ['Working', 'Needs Service', 'Broken'] &&
         data.note is string && data.note.size() <= 1000 &&
-        (!(data.newStatus in ['Needs Service', 'Broken'] ||
-            data.actionType in [
-              'commissioning',
-              'metadata_update',
-              'offline_note',
-              'deletion_requested',
-              'deletion_denied',
-              'deleted'
-            ]) ||
+        ((data.actionType == 'inspection' && data.newStatus == 'Working') ||
           data.note.size() >= 1) &&
         data.performedByUid is string && data.performedByUid.size() >= 1 && data.performedByUid.size() <= 128 &&
         data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 100 &&
         isValidStaffId(data.performedByStaffId) &&
-        isValidWriterRole(data.performedByRole) &&
-        data.createdAt is timestamp && data.createdAt == request.time &&
+        data.performedByRole in ['admin', 'technician'] &&
+        data.createdAt == request.time &&
         data.schemaVersion is int && data.schemaVersion == 1 &&
-        (!('offlineRecordedAt' in data) ||
-          data.offlineRecordedAt == null ||
+        (data.get('offlineRecordedAt', null) == null ||
           (data.offlineRecordedAt is timestamp &&
             data.offlineRecordedAt <= request.time));
     }
 
     // ===============================================================
-    // State-Transition Helpers
+    // State-Transition Helpers (single member lookup & single diff)
     // ===============================================================
 
     // Member Path A: Self-initiated account deletion request.
-    function isValidMemberSelfDeletionRequest(orgId, userId) {
-      return isVerifiedUser() &&
-        request.auth.uid == userId &&
-        isValidMember(request.resource.data, orgId, userId) &&
-        resource.data.status == 'approved' &&
-        request.resource.data.status == 'pending_deletion' &&
-        request.resource.data.deletionRequestedAt == request.time &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+    function isValidMemberSelfDeletionRequest(orgId, userId, m, prev) {
+      let peerUid = m.get('peerAdminUid', null);
+      return isValidMember(m, orgId, userId) &&
+        m.deletionRequestedAt == request.time &&
+        m.diff(prev).affectedKeys().hasOnly([
           'status',
           'deletionRequestedAt',
           'deletionRequestReason',
           'peerAdminUid'
         ]) &&
-        hasNoMemberDeletionAuditFields(request.resource.data) &&
+        hasNoMemberDeletionAuditFields(m) &&
         (
-          (resource.data.role != 'admin' &&
-            request.resource.data.get('peerAdminUid', null) == null) ||
-          (resource.data.role == 'admin' &&
-            'peerAdminUid' in request.resource.data &&
-            request.resource.data.peerAdminUid is string &&
-            hasApprovedPeerAdminAfter(
-              orgId,
-              userId,
-              request.resource.data.peerAdminUid
-            ))
+          (prev.role != 'admin' && peerUid == null) ||
+          (prev.role == 'admin' &&
+            peerUid is string &&
+            hasApprovedPeerAdminAfter(orgId, userId, peerUid))
         );
     }
 
     // Member Path B: Admin review/management (3 mutually exclusive sub-cases).
-    function isValidMemberAdminUpdate(orgId, userId) {
-      let admin = getMemberData(orgId, request.auth.uid);
-      return isOrgAdmin(orgId) &&
-        isValidMember(request.resource.data, orgId, userId) &&
-        resource.data.status != 'deleted' &&
-        request.resource.data.status != 'pending_deletion' &&
-        areImmutableFieldsUnchanged([
+    function isValidMemberAdminUpdate(orgId, userId, m, prev, admin) {
+      let changed = m.diff(prev).affectedKeys();
+      return isOrgAdminData(admin) &&
+        isValidMember(m, orgId, userId) &&
+        !changed.hasAny([
           'uid',
           'orgId',
           'email',
           'requestedAt',
           'schemaVersion'
         ]) &&
-        request.resource.data.reviewedAt == request.time &&
-        request.resource.data.reviewedByUid == request.auth.uid &&
-        request.resource.data.reviewedByName == admin.fullName &&
+        m.reviewedAt == request.time &&
+        m.reviewedByUid == request.auth.uid &&
+        m.reviewedByName == admin.fullName &&
         !(userId == request.auth.uid &&
-          (request.resource.data.role != 'admin' ||
-            request.resource.data.status != 'approved')) &&
+          (m.role != 'admin' || m.status != 'approved')) &&
         (
-          // Sub-case B1: Approve pending account deletion (permanently irreversible)
-          (resource.data.status == 'pending_deletion' &&
-            request.resource.data.status == 'deleted' &&
-            request.resource.data.role == resource.data.role &&
-            request.resource.data.deletedAt == request.time &&
-            request.resource.data.deletedByUid == request.auth.uid &&
-            request.resource.data.deletedByName == admin.fullName &&
-            areImmutableFieldsUnchanged([
-              'deletionRequestedAt',
-              'deletionRequestReason',
-              'peerAdminUid'
-            ])) ||
-          // Sub-case B2: Decline pending account deletion (restore approved status)
-          (resource.data.status == 'pending_deletion' &&
-            request.resource.data.status == 'approved' &&
-            request.resource.data.role == resource.data.role &&
-            hasNoMemberDeletionFields(request.resource.data)) ||
-          // Sub-case B3: Normal admin review / edit
-          (resource.data.status != 'pending_deletion' &&
-            request.resource.data.status != 'deleted' &&
-            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          (prev.status == 'pending_deletion' &&
+            ((m.status == 'deleted' &&
+                m.role == prev.role &&
+                m.deletedAt == request.time &&
+                m.deletedByUid == request.auth.uid &&
+                m.deletedByName == admin.fullName &&
+                !changed.hasAny([
+                  'deletionRequestedAt',
+                  'deletionRequestReason',
+                  'peerAdminUid'
+                ])) ||
+              (m.status == 'approved' &&
+                m.role == prev.role &&
+                hasNoMemberDeletionFields(m)))) ||
+          (prev.status != 'pending_deletion' &&
+            m.status != 'deleted' &&
+            !changed.hasAny([
               'deletionRequestedAt',
               'deletionRequestReason',
               'peerAdminUid',
@@ -749,10 +705,33 @@ service cloud.firestore {
         );
     }
 
+    // Member update dispatcher with cheap discriminators before `isValidMember`.
+    function isValidMemberUpdate(orgId, userId) {
+      let m = request.resource.data;
+      let prev = resource.data;
+      return isVerifiedUser() &&
+        isValidOrgId(orgId) &&
+        (
+          (request.auth.uid == userId &&
+            m.status == 'pending_deletion' &&
+            prev.status == 'approved' &&
+            isValidMemberSelfDeletionRequest(orgId, userId, m, prev)) ||
+          (m.status != 'pending_deletion' &&
+            prev.status != 'deleted' &&
+            hasMemberDoc(orgId, request.auth.uid) &&
+            isValidMemberAdminUpdate(
+              orgId,
+              userId,
+              m,
+              prev,
+              getMemberData(orgId, request.auth.uid)
+            ))
+        );
+    }
+
     // Equipment Transition 1: Normal edit / inspection / archive (admin-only archive change).
-    function isValidEquipmentNormalUpdate(orgId) {
-      return request.resource.data.get('isDeleted', false) == false &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+    function isValidEquipmentNormalUpdate(eq, prev, changed, caller) {
+      return !changed.hasAny([
           'isDeleted',
           'deletedAt',
           'deletedByUid',
@@ -766,16 +745,12 @@ service cloud.firestore {
           'deletionRequestedByStaffId',
           'deletionRequestReason'
         ]) &&
-        (request.resource.data.isArchived == resource.data.isArchived ||
-          isOrgAdmin(orgId));
+        (eq.isArchived == prev.isArchived || caller.role == 'admin');
     }
 
     // Equipment Transition 2: Technician (or writer) deletion request.
-    function isValidEquipmentDeletionRequest(orgId) {
-      let caller = getMemberData(orgId, request.auth.uid);
-      return resource.data.get('deletionRequestStatus', null) == null &&
-        request.resource.data.get('isDeleted', false) == false &&
-        areImmutableFieldsUnchanged([
+    function isValidEquipmentDeletionRequest(eq, changed, caller) {
+      return !changed.hasAny([
           'name',
           'roomLocation',
           'status',
@@ -787,22 +762,19 @@ service cloud.firestore {
           'deletedByStaffId',
           'deletionReason'
         ]) &&
-        request.resource.data.deletionRequestStatus == 'pending' &&
-        request.resource.data.deletionRequestedAt == request.time &&
-        request.resource.data.deletionRequestedByUid == request.auth.uid &&
-        request.resource.data.deletionRequestedByName == caller.fullName &&
-        request.resource.data.deletionRequestedByStaffId == caller.staffId &&
-        request.resource.data.deletionRequestReason is string &&
-        request.resource.data.deletionRequestReason.size() >= 1 &&
-        request.resource.data.deletionRequestReason.size() <= 300;
+        eq.deletionRequestedAt == request.time &&
+        eq.deletionRequestedByUid == request.auth.uid &&
+        eq.deletionRequestedByName == caller.fullName &&
+        eq.deletionRequestedByStaffId == caller.staffId &&
+        eq.deletionRequestReason is string &&
+        eq.deletionRequestReason.size() >= 1 &&
+        eq.deletionRequestReason.size() <= 300;
     }
 
     // Equipment Transition 3: Admin deny pending deletion request.
-    function isValidEquipmentDeletionDenial(orgId) {
-      return isOrgAdmin(orgId) &&
-        resource.data.get('deletionRequestStatus', null) == 'pending' &&
-        request.resource.data.get('isDeleted', false) == false &&
-        areImmutableFieldsUnchanged([
+    function isValidEquipmentDeletionDenial(eq, changed, caller) {
+      return caller.role == 'admin' &&
+        !changed.hasAny([
           'name',
           'roomLocation',
           'status',
@@ -814,62 +786,154 @@ service cloud.firestore {
           'deletedByStaffId',
           'deletionReason'
         ]) &&
-        hasNoEquipmentDeletionRequestFields(request.resource.data);
+        hasNoEquipmentDeletionRequestFields(eq);
     }
 
     // Equipment Transition 4: Admin audited soft-delete (direct or approving pending request).
-    function isValidEquipmentAdminDelete(orgId) {
-      let admin = getMemberData(orgId, request.auth.uid);
-      return isOrgAdmin(orgId) &&
-        areImmutableFieldsUnchanged([
+    function isValidEquipmentAdminDelete(eq, prevReqStatus, newReqStatus, changed, caller) {
+      return caller.role == 'admin' &&
+        !changed.hasAny([
           'name',
           'roomLocation',
           'status',
-          'isArchived'
-        ]) &&
-        request.resource.data.isDeleted == true &&
-        request.resource.data.deletedAt == request.time &&
-        request.resource.data.deletedByUid == request.auth.uid &&
-        request.resource.data.deletedByName == admin.fullName &&
-        request.resource.data.deletedByStaffId == admin.staffId &&
-        request.resource.data.deletionReason is string &&
-        request.resource.data.deletionReason.size() >= 1 &&
-        request.resource.data.deletionReason.size() <= 300 &&
-        areImmutableFieldsUnchanged([
+          'isArchived',
           'deletionRequestedAt',
           'deletionRequestedByUid',
           'deletionRequestedByName',
           'deletionRequestedByStaffId',
           'deletionRequestReason'
         ]) &&
-        (
-          (resource.data.get('deletionRequestStatus', null) == 'pending' &&
-            request.resource.data.deletionRequestStatus == 'approved') ||
-          (resource.data.get('deletionRequestStatus', null) == null &&
-            request.resource.data.get('deletionRequestStatus', null) == null)
+        eq.deletedAt == request.time &&
+        eq.deletedByUid == request.auth.uid &&
+        eq.deletedByName == caller.fullName &&
+        eq.deletedByStaffId == caller.staffId &&
+        eq.deletionReason is string &&
+        eq.deletionReason.size() >= 1 &&
+        eq.deletionReason.size() <= 300 &&
+        ((prevReqStatus == 'pending' && newReqStatus == 'approved') ||
+          (prevReqStatus == null && newReqStatus == null));
+    }
+
+    // Equipment create helper (single member lookup).
+    function isValidEquipmentCreateChecked(orgId, assetId, eq, caller) {
+      return caller.status == 'approved' &&
+        isValidWriterRole(caller.role) &&
+        isValidEquipment(eq, orgId, assetId) &&
+        actorMatchesCaller(
+          eq.updatedByUid,
+          eq.updatedByName,
+          eq.updatedByStaffId,
+          eq.updatedByRole,
+          caller
+        ) &&
+        eq.createdAt == request.time &&
+        eq.createdByUid == request.auth.uid &&
+        eq.isArchived == false &&
+        hasNoEquipmentSoftDeleteFields(eq) &&
+        hasNoEquipmentDeletionRequestFields(eq) &&
+        hasMatchingAuditLogWrite(orgId, assetId, eq);
+    }
+
+    function isValidEquipmentCreate(orgId, assetId) {
+      return isVerifiedUser() &&
+        isValidOrgId(orgId) &&
+        hasMemberDoc(orgId, request.auth.uid) &&
+        isValidEquipmentCreateChecked(
+          orgId,
+          assetId,
+          request.resource.data,
+          getMemberData(orgId, request.auth.uid)
         );
     }
 
-    // Ties non-`offline_note` maintenance log action types strictly to the
-    // resulting equipment document transition inside the same atomic batch.
-    function matchesMaintenanceLogActionConstraint(orgId, logData) {
-      let eqPath = equipmentPath(orgId, logData.assetId);
-      let afterData = getAfter(eqPath).data;
-      return (
-        (logData.actionType == 'deleted' &&
-          isOrgAdmin(orgId) &&
-          afterData.get('isDeleted', false) == true) ||
-        (logData.actionType == 'deletion_denied' &&
-          isOrgAdmin(orgId) &&
-          exists(eqPath) &&
-          get(eqPath).data.get('deletionRequestStatus', null) == 'pending' &&
-          afterData.get('deletionRequestStatus', null) == null) ||
-        (logData.actionType == 'deletion_requested' &&
-          afterData.get('deletionRequestStatus', null) == 'pending' &&
-          afterData.get('isDeleted', false) == false) ||
-        (!(logData.actionType in ['deleted', 'deletion_denied', 'deletion_requested']) &&
-          afterData.get('isDeleted', false) == false)
-      );
+    // Equipment update helper (single member lookup, single diff, cheap branch discriminators).
+    function isValidEquipmentUpdateChecked(orgId, assetId, eq, prev, changed, caller) {
+      let newDeleted = eq.get('isDeleted', false);
+      let newReqStatus = eq.get('deletionRequestStatus', null);
+      let prevReqStatus = prev.get('deletionRequestStatus', null);
+      return caller.status == 'approved' &&
+        isValidWriterRole(caller.role) &&
+        isValidEquipment(eq, orgId, assetId) &&
+        actorMatchesCaller(
+          eq.updatedByUid,
+          eq.updatedByName,
+          eq.updatedByStaffId,
+          eq.updatedByRole,
+          caller
+        ) &&
+        !changed.hasAny([
+          'assetId',
+          'orgId',
+          'createdAt',
+          'createdByUid',
+          'schemaVersion'
+        ]) &&
+        (
+          (newDeleted == true &&
+            isValidEquipmentAdminDelete(eq, prevReqStatus, newReqStatus, changed, caller)) ||
+          (newDeleted == false &&
+            newReqStatus == 'pending' &&
+            prevReqStatus == null &&
+            isValidEquipmentDeletionRequest(eq, changed, caller)) ||
+          (newDeleted == false &&
+            prevReqStatus == 'pending' &&
+            newReqStatus == null &&
+            isValidEquipmentDeletionDenial(eq, changed, caller)) ||
+          (newDeleted == false &&
+            newReqStatus == prevReqStatus &&
+            isValidEquipmentNormalUpdate(eq, prev, changed, caller))
+        ) &&
+        hasMatchingAuditLogWrite(orgId, assetId, eq);
+    }
+
+    function isValidEquipmentUpdate(orgId, assetId) {
+      return isVerifiedUser() &&
+        isValidOrgId(orgId) &&
+        hasMemberDoc(orgId, request.auth.uid) &&
+        resource.data.get('isDeleted', false) == false &&
+        isValidEquipmentUpdateChecked(
+          orgId,
+          assetId,
+          request.resource.data,
+          resource.data,
+          request.resource.data.diff(resource.data).affectedKeys(),
+          getMemberData(orgId, request.auth.uid)
+        );
+    }
+
+    // Maintenance log create helper (single member lookup, single `getAfter`).
+    function isValidMaintenanceLogCreateChecked(orgId, logId, log, caller) {
+      return caller.status == 'approved' &&
+        isValidWriterRole(caller.role) &&
+        isValidMaintenanceLog(log, orgId, logId) &&
+        actorMatchesCaller(
+          log.performedByUid,
+          log.performedByName,
+          log.performedByStaffId,
+          log.performedByRole,
+          caller
+        ) &&
+        (
+          (log.actionType == 'offline_note' &&
+            'offlineRecordedAt' in log &&
+            log.offlineRecordedAt is timestamp &&
+            log.offlineRecordedAt <= request.time &&
+            equipmentUnchangedForOfflineNote(orgId, log.assetId)) ||
+          (log.actionType != 'offline_note' &&
+            matchesAfterEquipmentForLog(orgId, log, caller))
+        );
+    }
+
+    function isValidMaintenanceLogCreate(orgId, logId) {
+      return isVerifiedUser() &&
+        isValidOrgId(orgId) &&
+        hasMemberDoc(orgId, request.auth.uid) &&
+        isValidMaintenanceLogCreateChecked(
+          orgId,
+          logId,
+          request.resource.data,
+          getMemberData(orgId, request.auth.uid)
+        );
     }
 
     // ===============================================================
@@ -910,6 +974,7 @@ service cloud.firestore {
         allow read: if isAuthenticated() &&
           (request.auth.uid == userId || isOrgAdmin(orgId));
         allow create: if isVerifiedUser() &&
+          isValidOrgId(orgId) &&
           request.auth.uid == userId &&
           isValidMember(request.resource.data, orgId, userId) &&
           emailMatchesAuth(request.resource.data.email) &&
@@ -921,8 +986,7 @@ service cloud.firestore {
           request.resource.data.reviewedByName == null &&
           request.resource.data.statusReason == null &&
           hasNoMemberDeletionFields(request.resource.data);
-        allow update: if isValidMemberSelfDeletionRequest(orgId, userId) ||
-          isValidMemberAdminUpdate(orgId, userId);
+        allow update: if isValidMemberUpdate(orgId, userId);
         allow delete: if false;
       }
 
@@ -933,43 +997,8 @@ service cloud.firestore {
       //   - direct doc get/snapshot by `assetId`
       match /equipment/{assetId} {
         allow read: if isApprovedMember(orgId);
-        allow create: if isApprovedWriter(orgId) &&
-          isValidEquipment(request.resource.data, orgId, assetId) &&
-          actorMatchesCallerMember(
-            orgId,
-            request.resource.data.updatedByUid,
-            request.resource.data.updatedByName,
-            request.resource.data.updatedByStaffId,
-            request.resource.data.updatedByRole
-          ) &&
-          request.resource.data.createdAt == request.time &&
-          request.resource.data.createdByUid == request.auth.uid &&
-          request.resource.data.isArchived == false &&
-          hasNoEquipmentSoftDeleteFields(request.resource.data) &&
-          hasNoEquipmentDeletionRequestFields(request.resource.data) &&
-          hasMatchingAuditLogWrite(orgId, assetId, request.resource.data);
-        allow update: if isApprovedWriter(orgId) &&
-          isValidEquipment(request.resource.data, orgId, assetId) &&
-          resource.data.get('isDeleted', false) == false &&
-          actorMatchesCallerMember(
-            orgId,
-            request.resource.data.updatedByUid,
-            request.resource.data.updatedByName,
-            request.resource.data.updatedByStaffId,
-            request.resource.data.updatedByRole
-          ) &&
-          areImmutableFieldsUnchanged([
-            'assetId',
-            'orgId',
-            'createdAt',
-            'createdByUid',
-            'schemaVersion'
-          ]) &&
-          (isValidEquipmentNormalUpdate(orgId) ||
-            isValidEquipmentDeletionRequest(orgId) ||
-            isValidEquipmentDeletionDenial(orgId) ||
-            isValidEquipmentAdminDelete(orgId)) &&
-          hasMatchingAuditLogWrite(orgId, assetId, request.resource.data);
+        allow create: if isValidEquipmentCreate(orgId, assetId);
+        allow update: if isValidEquipmentUpdate(orgId, assetId);
         allow delete: if false;
       }
 
@@ -979,23 +1008,7 @@ service cloud.firestore {
       //   - `orderBy('createdAt', descending: true).limit(100)`
       match /maintenance_logs/{logId} {
         allow read: if isApprovedMember(orgId);
-        allow create: if isApprovedWriter(orgId) &&
-          isValidMaintenanceLog(request.resource.data, orgId, logId) &&
-          actorMatchesCallerMember(
-            orgId,
-            request.resource.data.performedByUid,
-            request.resource.data.performedByName,
-            request.resource.data.performedByStaffId,
-            request.resource.data.performedByRole
-          ) &&
-          ((request.resource.data.actionType == 'offline_note' &&
-              'offlineRecordedAt' in request.resource.data &&
-              request.resource.data.offlineRecordedAt is timestamp &&
-              request.resource.data.offlineRecordedAt <= request.time &&
-              equipmentUnchangedForOfflineNote(orgId, request.resource.data.assetId)) ||
-            (request.resource.data.actionType != 'offline_note' &&
-              equipmentMatchesAfterLog(orgId, request.resource.data) &&
-              matchesMaintenanceLogActionConstraint(orgId, request.resource.data)));
+        allow create: if isValidMaintenanceLogCreate(orgId, logId);
         allow update, delete: if false;
       }
     }

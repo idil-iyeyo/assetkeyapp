@@ -198,6 +198,54 @@ class LocalCacheStore {
     return capped;
   }
 
+  /// Replaces the authoritative latest log window while preserving older
+  /// cached entries outside a full page. Evicts any previously cached ghost
+  /// logs (e.g. rolled-back optimistic writes) inside the server window.
+  Future<List<MaintenanceLog>> replaceMaintenanceLogsWindow(
+    String orgId,
+    List<MaintenanceLog> authoritativeLatest, {
+    int windowLimit = AppConfig.initialCachedLogsLimit,
+  }) async {
+    final existing = readMaintenanceLogs(orgId).logs;
+    final cleanIncoming = authoritativeLatest
+        .where((l) => l.logId.isNotEmpty && !l.isPendingSync)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    if (cleanIncoming.isEmpty) {
+      return existing;
+    }
+
+    final List<MaintenanceLog> reconciled;
+    if (cleanIncoming.length < windowLimit) {
+      reconciled = cleanIncoming;
+    } else {
+      final oldestInWindow = cleanIncoming.last.createdAt;
+      final byId = <String, MaintenanceLog>{};
+      for (final log in existing) {
+        if (log.logId.isEmpty || log.isPendingSync) continue;
+        if (log.createdAt.isBefore(oldestInWindow)) {
+          byId[log.logId] = log;
+        }
+      }
+      for (final log in cleanIncoming) {
+        byId[log.logId] = log;
+      }
+      reconciled = byId.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    }
+
+    final capped = reconciled.length > AppConfig.maxCachedLogsPerOrg
+        ? reconciled.sublist(0, AppConfig.maxCachedLogsPerOrg)
+        : reconciled;
+
+    await _writeRaw(
+      _logsKey(orgId),
+      jsonEncode(capped.map((l) => l.toCacheMap()).toList()),
+    );
+    return capped;
+  }
+
   ({List<MaintenanceLog> logs, DateTime? latestLogAt}) readMaintenanceLogs(
     String orgId,
   ) {

@@ -79,6 +79,7 @@ class EquipmentProvider extends ChangeNotifier {
   DateTime? _pendingEquipmentCacheSyncedAt;
   String? _pendingEquipmentCacheOrgId;
   final List<MaintenanceLog> _pendingLogsCacheBuffer = <MaintenanceLog>[];
+  List<MaintenanceLog>? _pendingLogsReplaceSnapshot;
   String? _pendingLogsCacheOrgId;
 
   void _invalidateInventory({bool includeActivity = false}) {
@@ -250,24 +251,48 @@ class EquipmentProvider extends ChangeNotifier {
     unawaited(_localCacheStore.saveEquipmentSnapshot(orgId, items, syncedAt));
   }
 
-  void _scheduleLogsCacheMerge(String orgId, List<MaintenanceLog> logs) {
-    if (_pendingLogsCacheOrgId != null && _pendingLogsCacheOrgId != orgId) {
-      _pendingLogsCacheBuffer.clear();
-    }
+  void _scheduleLogsCacheReplace(String orgId, List<MaintenanceLog> logs) {
     _pendingLogsCacheOrgId = orgId;
-    _pendingLogsCacheBuffer.addAll(logs);
+    _pendingLogsCacheBuffer.clear();
+    _pendingLogsReplaceSnapshot = List<MaintenanceLog>.from(logs);
     _logsCacheTimer?.cancel();
     _logsCacheTimer = Timer(
       AppConfig.cachePersistDebounce,
-      _flushLogsCacheMerge,
+      _flushLogsCacheWrite,
     );
   }
 
-  void _flushLogsCacheMerge() {
+  void _flushLogsCacheWrite() {
     _logsCacheTimer?.cancel();
     _logsCacheTimer = null;
     final orgId = _pendingLogsCacheOrgId;
-    if (orgId == null || _pendingLogsCacheBuffer.isEmpty) return;
+    if (orgId == null) return;
+    final replaceSnapshot = _pendingLogsReplaceSnapshot;
+    if (replaceSnapshot != null) {
+      _pendingLogsReplaceSnapshot = null;
+      _pendingLogsCacheBuffer.clear();
+      _pendingLogsCacheOrgId = null;
+      unawaited(
+        _localCacheStore
+            .replaceMaintenanceLogsWindow(
+              orgId,
+              replaceSnapshot,
+              windowLimit: AppConfig.initialCachedLogsLimit,
+            )
+            .then((reconciled) {
+              if (_activeOrgId != orgId) return;
+              _baseActivityLogs = reconciled;
+              _activityDirty = true;
+              _activityFilterDirty = true;
+              notifyListeners();
+            }),
+      );
+      return;
+    }
+    if (_pendingLogsCacheBuffer.isEmpty) {
+      _pendingLogsCacheOrgId = null;
+      return;
+    }
     final batch = List<MaintenanceLog>.from(_pendingLogsCacheBuffer);
     _pendingLogsCacheBuffer.clear();
     _pendingLogsCacheOrgId = null;
@@ -292,6 +317,7 @@ class EquipmentProvider extends ChangeNotifier {
     _pendingEquipmentCacheSyncedAt = null;
     _pendingLogsCacheOrgId = null;
     _pendingLogsCacheBuffer.clear();
+    _pendingLogsReplaceSnapshot = null;
   }
 
   void syncDependencies({
@@ -325,7 +351,7 @@ class EquipmentProvider extends ChangeNotifier {
         unawaited(_fetchIncrementalLogsDelta());
       } else if (!online) {
         _flushEquipmentCacheSave();
-        _flushLogsCacheMerge();
+        _flushLogsCacheWrite();
       }
       notifyListeners();
     });
@@ -571,23 +597,31 @@ class EquipmentProvider extends ChangeNotifier {
               notifyListeners();
               return;
             }
-            if (isOnline || _baseActivityLogs.isEmpty) {
-              final byId = <String, MaintenanceLog>{
-                for (final l in _baseActivityLogs) l.logId: l,
-                for (final l in logs) l.logId: l,
-              };
-              final merged = byId.values.toList()
+            if (isOnline && logs.isNotEmpty) {
+              final sortedIncoming = List<MaintenanceLog>.from(logs)
                 ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-              _baseActivityLogs =
-                  merged.length > AppConfig.maxCachedLogsPerOrg
-                  ? merged.sublist(0, AppConfig.maxCachedLogsPerOrg)
-                  : merged;
+              if (sortedIncoming.length < AppConfig.initialCachedLogsLimit) {
+                _baseActivityLogs = sortedIncoming;
+              } else {
+                final oldestInWindow = sortedIncoming.last.createdAt;
+                final byId = <String, MaintenanceLog>{
+                  for (final l in _baseActivityLogs)
+                    if (l.createdAt.isBefore(oldestInWindow)) l.logId: l,
+                  for (final l in sortedIncoming) l.logId: l,
+                };
+                final merged = byId.values.toList()
+                  ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+                _baseActivityLogs =
+                    merged.length > AppConfig.maxCachedLogsPerOrg
+                    ? merged.sublist(0, AppConfig.maxCachedLogsPerOrg)
+                    : merged;
+              }
               _activityDirty = true;
               _activityFilterDirty = true;
-              _scheduleLogsCacheMerge(orgId, logs);
+              _scheduleLogsCacheReplace(orgId, sortedIncoming);
               notifyListeners();
             } else {
-              // Merge offline stream updates with hydrated cache instead of overwriting.
+              // Merge offline/initial empty stream updates with hydrated cache.
               final byId = <String, MaintenanceLog>{
                 for (final l in _baseActivityLogs) l.logId: l,
                 for (final l in logs) l.logId: l,

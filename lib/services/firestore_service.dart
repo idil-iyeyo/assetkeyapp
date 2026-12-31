@@ -1065,6 +1065,7 @@ class FirestoreService {
         .snapshots()
         .map((snapshot) {
           return snapshot.docs
+              .where((doc) => !doc.metadata.hasPendingWrites)
               .map(
                 (doc) => MaintenanceLog.fromMap(
                   doc.data(),
@@ -1134,6 +1135,7 @@ class FirestoreService {
         .snapshots()
         .map((snapshot) {
           return snapshot.docs
+              .where((doc) => !doc.metadata.hasPendingWrites)
               .map(
                 (doc) => MaintenanceLog.fromMap(
                   doc.data(),
