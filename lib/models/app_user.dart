@@ -1,3 +1,4 @@
+// AI-assisted: Antigravity (Gemini Carbon / Neon), see AI Log #1, #4.
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:assetkeyapp/config/app_config.dart';
 

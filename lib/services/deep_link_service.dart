@@ -1,3 +1,4 @@
+// AI-assisted: Antigravity (Gemini Neon), see AI Log #1.
 import 'package:flutter/foundation.dart';
 import 'package:assetkeyapp/config/app_config.dart';
 import 'package:assetkeyapp/models/equipment.dart';

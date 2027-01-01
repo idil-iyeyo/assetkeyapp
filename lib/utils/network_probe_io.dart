@@ -1,3 +1,4 @@
+// AI-assisted: Antigravity (Gemini Carbon / Neon), see AI Log #4.
 import 'dart:async';
 import 'dart:io';
 

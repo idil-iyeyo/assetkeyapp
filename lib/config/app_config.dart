@@ -1,3 +1,4 @@
+// AI-assisted: Antigravity (Gemini Carbon / Neon), see AI Log #1, #4, #6, #7, #9, #10.
 /// Central tenant defaults, schema versioning, and validation bounds shared
 /// with `firestore.rules` to keep client validation aligned with server rules.
 abstract final class AppConfig {

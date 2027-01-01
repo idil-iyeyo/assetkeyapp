@@ -1,3 +1,4 @@
+// AI-assisted: Antigravity (Gemini Carbon / Neon), see AI Log #4, #6, #9, #11.
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
